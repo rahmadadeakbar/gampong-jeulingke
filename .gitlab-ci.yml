@@ -1,0 +1,14 @@
+pages:
+  stage: deploy
+  script:
+    - mv public public.old
+    - mkdir .public
+    - cp -r dist/* .public
+    - mv .public public
+  artifacts:
+    paths: 
+      - public
+  only:
+    - blueprint
+
+    

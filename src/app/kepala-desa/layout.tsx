@@ -1,0 +1,16 @@
+import DashboardHeader from '@/components/dashboard/DashboardHeader';
+import DashboardNav from '@/components/dashboard/DashboardNav';
+
+export default function KepalaDesaLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-white via-gray-50 to-gray-100">
+      <DashboardHeader />
+      <DashboardNav />
+      <div>{children}</div>
+    </div>
+  );
+}
