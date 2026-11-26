@@ -7,24 +7,65 @@ import { getAllLayananAction } from '@/actions/layanan.action';
 import PublicHeader from '@/components/PublicHeader';
 import PublicFooter from '@/components/PublicFooter';
 import { desaInfo } from '@/data/mock/beranda';
-
-
+import { layananDb } from '@/lib/layananDb';
 
 export default function LayananPage() {
   const [layananData, setLayananData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Helper: Timeout race 4 detik (perlakukan sebagai offline jika server lambat > 4 detik)
+    const timeoutPromise = <T,>(promise: Promise<T>, ms: number = 4000): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT_4S')), ms)),
+      ]);
+
+    // 1. Tampilkan data dari IndexedDB local_data_layanan melalui dexie.js terlebih dahulu di baris 21
+    if (layananDb) {
+      layananDb.local_data_layanan
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setLayananData(cached); // Baris 21: Tampilkan data dari IndexedDB local_data_layanan terlebih dahulu
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('[LayananPage] Gagal memuat cache local_data_layanan dari Dexie:', err);
+        });
+    }
+
+    // 2. Download dari server dengan fungsi getAllLayananAction() -> simpan ke indexdb local_data_layanan melalui dexie.js
     const fetchLayanan = async () => {
       try {
-        const { data, success } = await getAllLayananAction();
-        if (success && data) setLayananData(data);
-      } catch (e) {
-        console.error(e);
+        const { data, success } = await timeoutPromise(getAllLayananAction(), 4000);
+        if (success && data) {
+          // Simpan ke IndexedDB local_data_layanan melalui dexie.js
+          if (layananDb && data.length > 0) {
+            const ldb = layananDb;
+            try {
+              await ldb.transaction('rw', ldb.local_data_layanan, async () => {
+                await ldb.local_data_layanan.clear();
+                await ldb.local_data_layanan.bulkAdd(data);
+              });
+            } catch (err) {
+              console.warn('[LayananPage] Gagal menyimpan ke IndexedDB local_data_layanan:', err);
+            }
+          }
+          setLayananData(data); // Baris 21: Timpa kembali data state layananData
+        }
+      } catch (e: any) {
+        if (e?.message === 'TIMEOUT_4S') {
+          console.warn('[LayananPage] Server timeout > 4s, fallback ke offline IndexedDB cache.');
+        } else {
+          console.error('[LayananPage] Error saat fetch layanan:', e);
+        }
       } finally {
         setLoading(false);
       }
     };
+
     fetchLayanan();
   }, []);
 

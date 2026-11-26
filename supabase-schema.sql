@@ -170,7 +170,12 @@ result_array := result_array || jsonb_build_object(
   'columns',
   COALESCE(
     (
-      SELECT json_agg(column_name)
+      SELECT json_agg(
+        json_build_object(
+          'column_name', column_name,
+          'data_type', data_type
+        )
+      )
       FROM information_schema.columns
       WHERE table_schema = rec.schema_name
         AND table_name = rec.table_name
@@ -842,7 +847,14 @@ FOR UPDATE
         public.jlke_profiles
       WHERE
         user_id = auth.uid ()
-        AND role IN ('administrator', 'operator', 'petugas-layanan')
+        AND role IN (
+          'administrator',
+          'operator',
+          'kepala-desa',
+          'sekretaris-desa',
+          'kaur-keuangan',
+          'petugas-layanan'
+        )
     )
   );
 
@@ -1784,11 +1796,16 @@ CREATE TABLE IF NOT EXISTS public.jlke_agenda (
   interval TEXT,
   lokasi TEXT,
   image TEXT,
+  is_published BOOLEAN DEFAULT true,
+  status TEXT DEFAULT 'published',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   created_by UUID REFERENCES auth.users (id) ON DELETE SET NULL,
   updated_by UUID REFERENCES auth.users (id) ON DELETE SET NULL
 );
+
+ALTER TABLE public.jlke_agenda ADD COLUMN IF NOT EXISTS is_published BOOLEAN DEFAULT true;
+ALTER TABLE public.jlke_agenda ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'published';
 
 ALTER TABLE public.jlke_agenda ENABLE ROW LEVEL SECURITY;
 

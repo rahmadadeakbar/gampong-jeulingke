@@ -3,6 +3,11 @@ import { getSystemConfigAction } from "@/actions/system.action";
 import { IBM_Plex_Mono, Manrope } from "next/font/google";
 import "./globals.css";
 import DraftNotification from "@/components/DraftNotification";
+import SyncNotification from "@/components/SyncNotification";
+import OfflineConnectionNotifier from "@/components/OfflineConnectionNotifier";
+import UpdateNotification from "@/components/UpdateNotification";
+import SystemMetadataSync from "@/components/SystemMetadataSync";
+import { APP_CACHE_VERSION, withCacheVersion } from "@/lib/version";
 
 const manrope = Manrope({
   variable: "--font-manrope",
@@ -43,7 +48,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
-    manifest: '/manifest.webmanifest',
+    manifest: withCacheVersion('/manifest.webmanifest'),
     appleWebApp: {
       capable: true,
       statusBarStyle: 'default',
@@ -53,7 +58,7 @@ export async function generateMetadata(): Promise<Metadata> {
       telephone: false,
     },
     icons: {
-      apple: '/icons/icon-192x192.png',
+      apple: withCacheVersion('/icons/icon-192x192.png'),
     }
   };
 }
@@ -68,22 +73,47 @@ export default function RootLayout({
       lang="id"
       className={`${manrope.variable} ${ibmPlexMono.variable} h-full antialiased`}
     >
+      <head>
+        <link rel="stylesheet" href="/offline-status.css" />
+      </head>
       <body className="min-h-full flex flex-col">
         {children}
         <DraftNotification />
+        <SyncNotification />
+        <OfflineConnectionNotifier />
+        <UpdateNotification />
+        <SystemMetadataSync />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(
+                  var isDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+                  if (isDev) {
+                    // Di environment development (localhost), unregister Service Worker agar tidak bentrok dengan hot-reload/Turbopack
+                    navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                      for (var i = 0; i < registrations.length; i++) {
+                        registrations[i].unregister();
+                      }
+                    }).catch(function() {});
+                    return;
+                  }
+
+                  navigator.serviceWorker.register('/sw.js?v=${APP_CACHE_VERSION}').then(
                     function(registration) {
-                      console.log('ServiceWorker registration successful');
+                      console.log('[PWA] ServiceWorker registration successful');
+                      if (navigator.onLine && registration.update) {
+                        registration.update().catch(function(err) {
+                          console.debug('[PWA] ServiceWorker update check skipped:', err);
+                        });
+                      }
                     },
                     function(err) {
-                      console.log('ServiceWorker registration failed: ', err);
+                      console.warn('[PWA] ServiceWorker registration failed: ', err);
                     }
-                  );
+                  ).catch(function(err) {
+                    console.debug('[PWA] ServiceWorker error:', err);
+                  });
                 });
               }
             `,

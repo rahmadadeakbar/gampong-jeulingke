@@ -1,6 +1,7 @@
 import { PendudukRepository } from "../repository/penduduk.repository";
 import { DataSuratRepository } from "../repository/datasurat.repository";
 import { StatistikRepository } from "../repository/statistik.repository";
+import { hitungUmur } from "@/libs/dictionary";
 
 export class StatistikService {
   static async getStatistikDesa() {
@@ -84,7 +85,16 @@ export class StatistikService {
 
   static async getStatistikFrontpage() {
     try {
-      const { rpcData, suratDiprosesCount, asetData } = await StatistikRepository.getFrontpageStats();
+      const {
+        rpcData,
+        suratDiprosesCount,
+        asetData,
+        disabilitasCount,
+        disabilitasByDusun,
+        miskinCount,
+        miskinByDusun,
+        wargaDemoRows
+      } = await StatistikRepository.getFrontpageStats();
 
       const {
         totalPenduduk,
@@ -105,6 +115,40 @@ export class StatistikService {
         byGdr,
         byShdk
       } = rpcData || {};
+
+      // Hitung ulang Umur, Status Kawin, dan Pendidikan secara akurat dari wargaDemoRows
+      let accurateByUmur: Record<string, number> = byUmur || {};
+      let accurateByStatusKawin: Record<string, number> = byStatusKawin || {};
+      let accurateByPendidikan: Record<string, number> = byPendidikan || {};
+
+      if (wargaDemoRows && wargaDemoRows.length > 0) {
+        accurateByUmur = {};
+        accurateByStatusKawin = {};
+        accurateByPendidikan = {};
+
+        wargaDemoRows.forEach((row) => {
+          // 1. Umur (mendukung Excel serial date maupun YYYY-MM-DD / DD-MM-YYYY)
+          const age = hitungUmur(row.tgl_lhr);
+          if (age !== null && age >= 0 && age <= 120) {
+            const ageKey = String(age);
+            accurateByUmur[ageKey] = (accurateByUmur[ageKey] || 0) + 1;
+          }
+
+          // 2. Status Kawin (jangan paksa NULL menjadi 0 / Belum Kawin)
+          const statusKey =
+            row.status !== null && row.status !== undefined && String(row.status).trim() !== ''
+              ? String(row.status)
+              : 'Belum Diisi';
+          accurateByStatusKawin[statusKey] = (accurateByStatusKawin[statusKey] || 0) + 1;
+
+          // 3. Pendidikan (jangan paksa NULL menjadi 0 / Tidak Bersekolah)
+          const pddkKey =
+            row.pddk_akhir !== null && row.pddk_akhir !== undefined && String(row.pddk_akhir).trim() !== ''
+              ? String(row.pddk_akhir)
+              : 'Belum Diisi';
+          accurateByPendidikan[pddkKey] = (accurateByPendidikan[pddkKey] || 0) + 1;
+        });
+      }
 
       const asetStats = {
         'Sangat Baik': 0, // 90-100
@@ -142,13 +186,16 @@ export class StatistikService {
         totalKK,
         totalLaki,
         totalPerempuan,
-        totalDisabilitas,
+        totalDisabilitas: disabilitasCount ?? totalDisabilitas ?? 0,
+        disabilitasByDusun: disabilitasByDusun || {},
+        totalMiskin: miskinCount ?? 0,
+        miskinByDusun: miskinByDusun || {},
         totalSuratDiproses: suratDiprosesCount || 0,
         byDusun,
         byAgama,
-        byUmur,
-        byStatusKawin,
-        byPendidikan,
+        byUmur: accurateByUmur,
+        byStatusKawin: accurateByStatusKawin,
+        byPendidikan: accurateByPendidikan,
         byPekerjaan,
         byGdr,
         byShdk,

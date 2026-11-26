@@ -3,23 +3,72 @@
 import { useState, useEffect } from 'react';
 import { DollarSign, Download, FileText } from 'lucide-react';
 import { getAllLaporanKeuanganAction } from '@/actions/keuangan.action';
+import { keuanganDb } from '@/lib/keuanganDb';
 
 export default function RealisasiKeuanganDesa() {
   const [laporan, setLaporan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+
+    // 1. load data dari indexdb local_data_keuangan melalui dexie.js lalu gunakan data tersebut untuk baris 12
+    if (keuanganDb) {
+      keuanganDb.local_data_keuangan
+        .toArray()
+        .then((cached) => {
+          if (isMounted && cached && cached.length > 0) {
+            setLaporan(cached[0]);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('[RealisasiKeuanganDesa] Gagal memuat cache keuangan dari Dexie:', err);
+        });
+    }
+
+    // 2. Strategi Timeout Race: jika dalam 4 detik (4000ms) server belum merespon,
+    // perlakukan sebagai offline -> hentikan loading dan tampilkan data lokal
+    const timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('[RealisasiKeuanganDesa] Timeout 4s terlampaui: server lambat, dialihkan ke perlakuan mode offline');
+        setLoading(false);
+      }
+    }, 4000);
+
+    // 3. load data dari server (getAllLaporanKeuanganAction) secara async -> simpan ke indexdb local_data_keuangan -> timpa kembali data
     getAllLaporanKeuanganAction()
-      .then(res => {
+      .then(async (res) => {
+        if (!isMounted) return;
         if (res.success && res.data && res.data.length > 0) {
+          if (keuanganDb) {
+            const db = keuanganDb;
+            try {
+              await db.transaction('rw', db.local_data_keuangan, async () => {
+                await db.local_data_keuangan.clear();
+                await db.local_data_keuangan.bulkAdd(res.data);
+              });
+            } catch (err) {
+              console.warn('[RealisasiKeuanganDesa] Gagal menyimpan cache keuangan ke Dexie:', err);
+            }
+          }
           setLaporan(res.data[0]);
         }
-        setLoading(false);
       })
-      .catch(err => {
-        console.error(err);
-        setLoading(false);
+      .catch((err) => {
+        console.error('Error fetching laporan keuangan:', err);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        if (isMounted) {
+          setLoading(false);
+        }
       });
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   if (loading) {

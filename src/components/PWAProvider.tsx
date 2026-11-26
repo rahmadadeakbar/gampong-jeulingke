@@ -15,8 +15,9 @@ export default function PWAProvider() {
   const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
-    // Register service worker
-    if ('serviceWorker' in navigator) {
+    // Register service worker (only in production)
+    const isDev = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if ('serviceWorker' in navigator && !isDev) {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
         .catch((err) => console.error('SW registration failed:', err));

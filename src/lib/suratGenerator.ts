@@ -1,5 +1,7 @@
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
+import ImageModule from 'docxtemplater-image-module-free';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
  * Utilitas untuk membersihkan tag HTML dari Rich Text Editor
@@ -32,13 +34,22 @@ function cleanHtmlForDocx(html: string): string {
   return text.trim();
 }
 
+export interface ConvertSuratOptions {
+  includeSignature?: boolean;
+}
+
 /**
  * Mengonversi template dokumen MS Word (.docx) mentah dengan memasukkan data variabel.
  * @param surat_raw Bisa berupa URL string menuju file template, atau ArrayBuffer langsung.
  * @param data_row Object JSON berisi key-value untuk variabel yang akan di-substitusi.
+ * @param options Opsi render dokumen, misal includeSignature untuk menyisipkan tanda tangan dari bucket jlke_data_surat (tandatangan.png) ke tag {{ttd}}.
  * @returns Buffer hasil dokumen yang sudah dirender.
  */
-export async function convert_surat_raw(surat_raw: string | ArrayBuffer, data_row: Record<string, any>): Promise<Buffer> {
+export async function convert_surat_raw(
+  surat_raw: string | ArrayBuffer, 
+  data_row: Record<string, any>,
+  options?: ConvertSuratOptions
+): Promise<Buffer> {
   let arrayBuffer: ArrayBuffer;
   
   if (typeof surat_raw === 'string') {
@@ -71,8 +82,91 @@ export async function convert_surat_raw(surat_raw: string | ArrayBuffer, data_ro
   // Load the zip file
   const zip = new PizZip(arrayBuffer);
 
-  // Initialize Docxtemplater
+  const modules: any[] = [];
+  const shouldIncludeSignature = options?.includeSignature ?? (data_row.includeSignature === true);
+
+  if (shouldIncludeSignature) {
+    let signatureBuffer: Buffer | null = null;
+    const bucketName = 'jlke_data_surat';
+    const fileName = 'tandatangan.png';
+
+    try {
+      // 1. Coba ambil dari public URL storage Supabase
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (supabaseUrl) {
+        const publicUrl = `${supabaseUrl}/storage/v1/object/public/${bucketName}/${fileName}`;
+        const res = await fetch(publicUrl);
+        if (res.ok) {
+          signatureBuffer = Buffer.from(await res.arrayBuffer());
+        }
+      }
+
+      // 2. Fallback menggunakan Supabase Admin Client jika fetch public gagal
+      if (!signatureBuffer) {
+        const { data, error } = await supabaseAdmin.storage
+          .from(bucketName)
+          .download(fileName);
+        if (!error && data) {
+          signatureBuffer = Buffer.from(await data.arrayBuffer());
+        }
+      }
+    } catch (err) {
+      console.warn('[convert_surat_raw] Gagal mengunduh tandatangan.png dari bucket jlke_data_surat:', err);
+    }
+
+    if (signatureBuffer && signatureBuffer.length > 0) {
+      let targetWidth = 150;
+      let targetHeight = 75;
+
+      try {
+        const sharp = (await import('sharp')).default;
+        const meta = await sharp(signatureBuffer).metadata();
+        if (meta.width && meta.height) {
+          const ratio = meta.width / meta.height;
+          targetWidth = 150;
+          targetHeight = Math.round(150 / ratio);
+          // Batasi tinggi maksimum proporsional agar dokumen tetap rapi
+          if (targetHeight > 100) {
+            targetHeight = 100;
+            targetWidth = Math.round(100 * ratio);
+          }
+        }
+      } catch (err) {
+        console.warn('[convert_surat_raw] Gagal membaca metadata ukuran gambar tanda tangan (menggunakan ukuran default):', err);
+      }
+
+      const imageOptions = {
+        centered: false,
+        getImage: () => signatureBuffer,
+        getSize: () => [targetWidth, targetHeight],
+        setParser: (tag: string) => {
+          if (tag === 'ttd' || tag === '%ttd') {
+            return {
+              type: 'placeholder',
+              value: 'ttd',
+              module: 'open-xml-templating/docxtemplater-image-module',
+              centered: false,
+            };
+          }
+          return null;
+        },
+      };
+
+      const imageModule = new ImageModule(imageOptions);
+      modules.push(imageModule);
+      data_row.ttd = 'signature';
+    } else {
+      // Jika berkas tanda tangan belum ada di bucket, kosongkan tag {{ttd}}
+      data_row.ttd = '';
+    }
+  } else {
+    // Jika tidak menyertakan tanda tangan (preview / draft), hapus tag {{ttd}} dengan string kosong
+    data_row.ttd = '';
+  }
+
+  // Initialize Docxtemplater with ImageModule if available
   const doc = new Docxtemplater(zip, {
+    modules: modules.length > 0 ? modules : undefined,
     paragraphLoop: true,
     linebreaks: true,
     delimiters: { start: '{{', end: '}}' },
@@ -89,7 +183,7 @@ export async function convert_surat_raw(surat_raw: string | ArrayBuffer, data_ro
     data_row.keterangan = cleanHtmlForDocx(data_row.keterangan);
   }
 
-  // Render the document (replace variables)
+  // Render the document (replace variables & inject images)
   doc.render(data_row);
 
   // Generate the updated document

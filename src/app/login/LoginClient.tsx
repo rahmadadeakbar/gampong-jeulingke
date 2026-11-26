@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState, useEffect } from "react";
-import { LogIn, User, Lock, BarChart3, Users, FileText, Briefcase, Heart, Shield, Home, Eye, EyeOff } from "lucide-react";
+import { LogIn, User, Lock, BarChart3, Users, FileText, Briefcase, Heart, Shield, Home, Eye, EyeOff, WifiOff } from "lucide-react";
 import { loginAction, getSessionAction } from '@/actions/auth.action';
 type Role = "administrator" | "operator" | "kepala-desa" | "sekretaris-desa" | "kaur-keuangan" | "petugas-layanan" | "warga";
 
@@ -52,6 +52,33 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
   const [isSeeding, setIsSeeding] = useState(false);
   const [redirectPath, setRedirectPath] = useState<string | null>(null);
   const [appUrl, setAppUrl] = useState<string>("");
+  const [isClientOffline, setIsClientOffline] = useState(false);
+
+  // Helper Timeout Race: Toleransi waktu hingga 12 detik untuk mengakomodasi enkripsi hash password Supabase & query profil
+  const timeoutPromise = <T,>(promise: Promise<T>, ms: number = 12000): Promise<T> =>
+    Promise.race([
+      promise,
+      new Promise<T>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT_LOGIN')), ms)),
+    ]);
+
+  useEffect(() => {
+    // Monitor status online/offline secara reaktif berdasarkan koneksi aktual perangkat
+    const updateOfflineStatus = () => {
+      const isOff = typeof navigator !== 'undefined' && !navigator.onLine;
+      setIsClientOffline(isOff);
+    };
+
+    updateOfflineStatus();
+    window.addEventListener('online', updateOfflineStatus);
+    window.addEventListener('offline', updateOfflineStatus);
+    window.addEventListener('storage', updateOfflineStatus);
+
+    return () => {
+      window.removeEventListener('online', updateOfflineStatus);
+      window.removeEventListener('offline', updateOfflineStatus);
+      window.removeEventListener('storage', updateOfflineStatus);
+    };
+  }, []);
 
   useEffect(() => {
     setAppUrl(window.location.origin);
@@ -65,15 +92,24 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
       const savedSession = localStorage.getItem('user_session');
       if (savedSession) {
         try {
-          // Verify with Supabase first to prevent infinite loop if session is expired
-          const res = await getSessionAction();
-          if (!res.success || !res.session?.user) {
-            localStorage.removeItem('user_session');
-            return;
+          const session = JSON.parse(savedSession);
+          const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+
+          // Jika online, verifikasi dengan Supabase
+          if (!isOffline) {
+            try {
+              const res = await getSessionAction();
+              if (res.success && !res.session?.user) {
+                localStorage.removeItem('user_session');
+                return;
+              }
+            } catch (netErr) {
+              console.warn('[LoginClient] Gagal verifikasi sesi daring (tetap pertahankan sesi lokal):', netErr);
+            }
           }
 
-          const session = JSON.parse(savedSession);
           if (session && session.role) {
+            localStorage.setItem('pending_login_sync', 'true');
             if (redirect) {
               router.push(redirect);
             } else {
@@ -89,7 +125,8 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
               router.push(routeMap[session.role as Role] || "/warga");
             }
           }
-        } catch (e) {
+        } catch {
+          // Gagal parse JSON
           localStorage.removeItem('user_session');
         }
       }
@@ -103,11 +140,22 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
+
+    // 1. Verifikasi Status Offline: Cek konektivitas aktual sebelum memproses
+    const isCurrentlyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+
+    if (isCurrentlyOffline) {
+      const offlineMsg = "Perangkat sedang offline. Proses masuk ke sistem memerlukan koneksi internet aktif, namun fitur publik dan draf persuratan tetap dapat diakses.";
+      setError(offlineMsg);
+      setIsClientOffline(true);
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      // 1. Authenticate with Server Action
-      const authRes = await loginAction(email.trim(), password);
+      // 2. Strategi Timeout: Berikan toleransi waktu 12 detik untuk mengakomodasi enkripsi auth Supabase & query profil
+      const authRes = await timeoutPromise(loginAction(email.trim(), password), 12000);
 
       if (!authRes.success) {
         setError(authRes.error || "Gagal masuk. Periksa kembali email dan password Anda.");
@@ -115,7 +163,7 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
         return;
       }
 
-      // 2. Get Profile Role
+      // 3. Get Profile Role
       const role = authRes.data.role;
 
       if (!role) {
@@ -126,10 +174,24 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
 
       const userRole = role as Role;
 
-      // 3. Save role to local storage for backward compatibility UI routing check
-      localStorage.setItem('user_session', JSON.stringify({ role: userRole, email: email.trim() }));
+      // 4. Save role to local storage for backward compatibility UI routing check
+      const userId = authRes.data.user?.id || authRes.data.profile?.user_id;
+      localStorage.setItem('user_session', JSON.stringify({ role: userRole, email: email.trim(), userId }));
+      // Set flag sinkronisasi pasca-login: bulk auto upload lalu bulk auto download
+      localStorage.setItem('pending_login_sync', 'true');
 
-      // 4. Redirect
+      // Simpan metadata otorisasi minimalis di sessionStorage (hanya role, nik, kadus flag - musnah saat tab ditutup)
+      if (typeof window !== 'undefined') {
+        const profileObj = authRes.data.profile;
+        sessionStorage.setItem('user_profile_meta', JSON.stringify({
+          role: userRole,
+          nik: profileObj?.penduduk?.nik || null,
+          isKadus: Boolean(profileObj?.isKadus),
+          kadusDusunIds: profileObj?.kadusDusunIds || []
+        }));
+      }
+
+      // 5. Redirect
       const routeMap: Record<Role, string> = {
         "administrator": "/administrator",
         "operator": "/operator",
@@ -147,7 +209,12 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
       }
     } catch (err: any) {
       console.error("Login error:", err);
-      setError(err.message || "Gagal masuk. Periksa kembali email dan password Anda.");
+      if (err?.message === 'TIMEOUT_LOGIN' || err?.message === 'TIMEOUT_3S') {
+        const timeoutMsg = "Waktu koneksi melebihi batas (server lambat merespons). Silakan periksa kestabilan jaringan internet Anda dan coba kembali.";
+        setError(timeoutMsg);
+      } else {
+        setError(err.message || "Gagal masuk. Periksa kembali email dan password Anda.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -233,6 +300,17 @@ export default function LoginClient({ dummyAccounts }: LoginClientProps) {
             <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">Selamat Datang</h2>
             <p className="text-gray-500 mt-2 font-medium">Silakan masuk ke akun Anda untuk melanjutkan</p>
           </div>
+
+          {/* Status Offline Notifier Banner */}
+          {isClientOffline && (
+            <div className="offline-alert-box warning mb-6 p-4 rounded-xl flex items-start gap-3 bg-amber-50 border border-amber-200 text-amber-900 animate-in fade-in">
+              <WifiOff size={18} className="text-amber-600 mt-0.5 shrink-0" />
+              <div className="text-xs leading-relaxed">
+                <strong className="block font-bold mb-0.5">Mode Offline 0ms Aktif</strong>
+                Halaman login dibuka seketika dari cache lokal. Proses verifikasi autentikasi ke server memerlukan koneksi internet aktif.
+              </div>
+            </div>
+          )}
 
           <form className="space-y-6" onSubmit={handleSubmit}>
             {/* Email Input */}

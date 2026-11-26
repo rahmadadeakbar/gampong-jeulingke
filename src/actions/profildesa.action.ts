@@ -8,12 +8,14 @@ import { LayananService } from "@/data/services/layanan.service";
 
 export async function getProfilDesaDataAction() {
   try {
-    const detailData = await SystemService.getAllDesaDetail();
     const systemMap = await SystemService.getSystemConfigAsMap();
-    const dusunData = await DusunService.getAllDusun();
-    const pejabatData = await PejabatService.getAllPejabat();
-    const allLayanan = await LayananService.getAllLayanan();
-    const layananData = allLayanan.slice(0, 4);
+    const [detailData, dusunData, pejabatData, allLayanan] = await Promise.all([
+      SystemService.getAllDesaDetail(),
+      DusunService.getAllDusun(),
+      PejabatService.getAllPejabat(),
+      LayananService.getAllLayanan(),
+    ]);
+    const layananData = allLayanan ? allLayanan.slice(0, 4) : [];
 
     return { 
       success: true, 
@@ -21,7 +23,8 @@ export async function getProfilDesaDataAction() {
       systemMap, 
       dusunData, 
       pejabatData, 
-      layananData 
+      layananData,
+      allLayanan 
     };
   } catch (error: any) {
     return { success: false, error: error.message };

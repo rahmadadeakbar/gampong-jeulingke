@@ -10,6 +10,8 @@
     --primary-strong: #0c5d56;
     --accent: #d28a23;
     --muted: #5d6f6c;
+    --border-color: #d1d5db;
+    --text-main: #1f2937;
 }
 
 @theme inline {
@@ -22,8 +24,95 @@
     --color-primary-strong: var(--primary-strong);
     --color-accent: var(--accent);
     --color-muted: var(--muted);
+    --color-border: var(--border-color);
+    --color-text-main: var(--text-main);
     --font-sans: var(--font-manrope);
     --font-mono: var(--font-ibm-plex-mono);
+}
+
+/* ==========================================================================
+   Form Controls, Inputs, Selects & Textareas Styling
+   ========================================================================== */
+input[type="text"],
+input[type="date"],
+select,
+textarea {
+    font-family: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    padding: 0.625rem 2rem;
+    background-color: #ffffff;
+    color: var(--text-main);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="search"] {
+    font-family: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    padding: 0.625rem 2rem;
+    background-color: #ffffff;
+    color: var(--text-main);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="text"]:focus,
+input[type="date"]:focus,
+input[type="search"]:focus,
+select:focus,
+textarea:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.2);
+}
+
+/* Penyesuaian khusus untuk input yang memuat icon, teks prefix (seperti 'Rp'), atau elemen di sisi kiri */
+.relative:has(> input, > select, > textarea) > svg.absolute,
+.relative:has(> input, > select, > textarea) > span.absolute,
+.relative:has(> input, > select, > textarea) > .absolute {
+    z-index: 10;
+}
+
+.relative > svg.absolute:first-child + input,
+.relative > svg.absolute ~ input,
+.relative > span.absolute ~ input,
+.relative > .absolute ~ input,
+.relative:has(> svg.absolute) input,
+.relative:has(> span.absolute) input,
+.relative:has(> .absolute.left-2) input,
+.relative:has(> .absolute.left-2\.5) input,
+.relative:has(> .absolute.left-3) input,
+.relative:has(> .absolute.left-3\.5) input,
+.relative:has(> .absolute.left-4) input,
+.relative:has(> [class*="left-"]) input,
+.input-has-icon,
+.has-icon-left,
+input.pl-10,
+input.pl-11,
+input.pl-12,
+input.pl-14 {
+    padding-left: 3rem !important;
+}
+
+/* Khusus jika prefix berupa teks seperti 'Rp' atau badge teks */
+.relative:has(> span.absolute) input,
+.relative > span.absolute ~ input {
+    padding-left: 3.25rem !important;
+}
+
+/* Penyesuaian khusus jika terdapat icon/tombol di sisi kanan */
+.relative > input:has(~ svg.absolute:last-child),
+.relative > input:has(~ button.absolute:last-child),
+.relative:has(> svg.absolute.right-3) input,
+.relative:has(> svg.absolute.right-3\.5) input,
+.relative:has(> button.absolute.right-3) input,
+.relative:has(> button.absolute.right-3\.5) input,
+.has-icon-right,
+input.pr-10,
+input.pr-11,
+input.pr-12 {
+    padding-right: 2.75rem !important;
 }
 
 * {
@@ -111,6 +200,16 @@ a {
     }
 }
 
+@keyframes banner-progress {
+    from {
+        width: 0%;
+    }
+
+    to {
+        width: 100%;
+    }
+}
+
 @layer utilities {
   .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -119,4 +218,106 @@ a {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+}
+
+/* Article & Rich-Text Content Styles */
+.article-content {
+  color: #374151;
+  font-size: 1.0625rem;
+  line-height: 1.85;
+}
+
+.article-content p {
+  margin-bottom: 1.25rem;
+}
+
+.article-content h1,
+.article-content h2,
+.article-content h3,
+.article-content h4,
+.article-content h5,
+.article-content h6 {
+  color: #111827;
+  font-weight: 700;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+  line-height: 1.35;
+}
+
+.article-content h1 { font-size: 2rem; }
+.article-content h2 { font-size: 1.625rem; }
+.article-content h3 { font-size: 1.375rem; }
+.article-content h4 { font-size: 1.15rem; }
+
+.article-content ul {
+  list-style-type: disc;
+  padding-left: 1.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.article-content ol {
+  list-style-type: decimal;
+  padding-left: 1.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.article-content li {
+  margin-bottom: 0.5rem;
+}
+
+.article-content blockquote {
+  border-left: 4px solid #0f766e;
+  padding-left: 1.25rem;
+  margin: 1.5rem 0;
+  font-style: italic;
+  color: #4b5563;
+  background: rgba(15, 118, 110, 0.05);
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.article-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  margin: 1.75rem auto;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.article-content a {
+  color: #0f766e;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease;
+}
+
+.article-content a:hover {
+  color: #0c5d56;
+}
+
+.article-content strong,
+.article-content b {
+  font-weight: 700;
+  color: #111827;
+}
+
+.article-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+  font-size: 0.95rem;
+}
+
+.article-content th,
+.article-content td {
+  border: 1px solid #e5e7eb;
+  padding: 0.75rem 1rem;
+}
+
+.article-content th {
+  background-color: #f9fafb;
+  font-weight: 600;
+  color: #111827;
 }

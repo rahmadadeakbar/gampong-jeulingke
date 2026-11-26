@@ -3,10 +3,13 @@ import { getSessionAction } from '@/actions/auth.action';
 
 import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { ChevronRight, FileText, Plus, Filter, Clock, CheckCircle2, AlertCircle, Download, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronRight, FileText, Plus, Filter, Clock, CheckCircle2, AlertCircle, Download, RefreshCw, ChevronDown, ChevronUp, WifiOff, CloudUpload, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 import { getActiveMasterSuratForUserAction } from '@/actions/mastersurat.action';
+import { masterSurat2Db } from '@/lib/masterSurat2Db';
+import { isAppOffline } from '@/lib/suratService';
+import { db } from '@/lib/dexie';
 
 interface MasterSurat {
   id: number;
@@ -34,32 +37,134 @@ function LayananSuratPageContent() {
   const [pendudukData, setPendudukData] = useState<any>(null);
   const [debugInfo, setDebugInfo] = useState<any>({ message: 'Memuat data...' });
 
-  
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedService, setSelectedService] = useState<MasterSurat | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [offlineAlert, setOfflineAlert] = useState<string | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   useEffect(() => {
-    const fetchMasterSurat = async () => {
-      setIsLoading(true);
+    // 1. Monitor status koneksi online/offline secara reaktif
+    const updateOfflineState = () => {
+      setIsOffline(isAppOffline());
+    };
+    updateOfflineState();
+    window.addEventListener('online', updateOfflineState);
+    window.addEventListener('offline', updateOfflineState);
+    window.addEventListener('storage', updateOfflineState);
+
+    // Cek antrean permohonan surat sementara di IndexedDB local_data_surat
+    const checkPendingSurat = async () => {
       try {
-        const { session } = await getSessionAction();
+        const count = await db.local_data_surat.where('id').above(0).count();
+        setPendingSyncCount(count);
+      } catch (err) {
+        console.warn('[LayananSuratPage] Gagal membaca local_data_surat:', err);
+      }
+    };
+    checkPendingSurat();
+    window.addEventListener('local_data_surat_updated', checkPendingSurat);
+
+    // 2. Helper: Timeout race 6 detik (Perlakukan sebagai Offline jika respon server > 6 Detik secara akumulatif)
+    const timeoutPromise = <T,>(promise: Promise<T>, ms: number = 6000): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT_6S')), ms)),
+      ]);
+
+    // 3. Tampilkan data dari IndexedDB local_master_surat2 melalui dexie.js terlebih dahulu di baris 49 (0ms!)
+    if (masterSurat2Db) {
+      masterSurat2Db.local_master_surat2
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setDataList(cached as MasterSurat[]); // Baris 49: Tampilkan data dari IndexedDB local_master_surat2 terlebih dahulu
+            setIsLoading(false);
+
+            // Pre-cache dinamis rute /layanan/surat-keterangan/[id] ke Service Worker tanpa hardcoding ID
+            if (typeof window !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+              const dynamicRoutes = cached.map((item: any) => `/layanan/surat-keterangan/${item.id}`);
+              navigator.serviceWorker.controller.postMessage({
+                type: 'PRECACHE_SURAT_ROUTES',
+                routes: dynamicRoutes,
+              });
+            }
+          }
+        })
+        .catch((err) => {
+          console.warn('[LayananSuratPage] Gagal memuat cache local_master_surat2 dari Dexie:', err);
+        });
+    }
+
+    // 4. Download dari server dengan fungsi getActiveMasterSuratForUserAction() -> simpan ke indexdb local_master_surat2 melalui dexie.js
+    const fetchMasterSurat = async () => {
+      // Jika terdeteksi offline, batalkan request ke server dan gunakan cache Dexie
+      if (isAppOffline()) {
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        // Menggabungkan alur agar total waktu keduanya tidak melebihi 6 detik secara akumulatif:
+        const { data, success, debugPayload, pendudukData: pData } = await timeoutPromise(
+          (async () => {
+            const { session } = await getSessionAction();
+            return await getActiveMasterSuratForUserAction(session?.user?.id);
+          })(),
+          6000
+        );
         
-        const { data, success, debugPayload, pendudukData: pData } = await getActiveMasterSuratForUserAction(session?.user?.id);
-        
-        if (success) {
-          setDataList(data || []);
+        if (success && data) {
+          // Simpan ke IndexedDB local_master_surat2 melalui dexie.js
+          if (masterSurat2Db && data.length > 0) {
+            const dbRef = masterSurat2Db;
+            try {
+              await dbRef.transaction('rw', dbRef.local_master_surat2, async () => {
+                await dbRef.local_master_surat2.clear();
+                await dbRef.local_master_surat2.bulkAdd(data);
+              });
+            } catch (err) {
+              console.warn('[LayananSuratPage] Gagal menyimpan ke IndexedDB local_master_surat2:', err);
+            }
+          }
+
+          setDataList(data || []); // Baris 49: Timpa kembali data state dataList
           if (debugPayload) setDebugInfo(debugPayload);
           if (pData) setPendudukData(pData);
+
+          // Pre-cache dinamis rute /layanan/surat-keterangan/[id] ke Service Worker tanpa hardcoding ID
+          if (typeof window !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller && Array.isArray(data)) {
+            const dynamicRoutes = data.map((item: any) => `/layanan/surat-keterangan/${item.id}`);
+            navigator.serviceWorker.controller.postMessage({
+              type: 'PRECACHE_SURAT_ROUTES',
+              routes: dynamicRoutes
+            });
+          }
         }
-      } catch (error) {
-        console.error("Error fetching master surat:", error);
+      } catch (error: any) {
+        if (error?.message === 'TIMEOUT_6S' || error?.message === 'TIMEOUT_3S') {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('is_app_offline', 'true');
+          }
+          setIsOffline(true);
+          console.warn('[LayananSuratPage] Server timeout > 6 detik (Timeout Race). Memperlakukan status sebagai offline dan memuat data dari IndexedDB local_master_surat2.');
+        } else {
+          console.error('[LayananSuratPage] Error saat fetch master surat:', error);
+        }
       } finally {
         setIsLoading(false);
       }
     };
     fetchMasterSurat();
+
+    return () => {
+      window.removeEventListener('online', updateOfflineState);
+      window.removeEventListener('offline', updateOfflineState);
+      window.removeEventListener('storage', updateOfflineState);
+      window.removeEventListener('local_data_surat_updated', checkPendingSurat);
+    };
   }, []);
 
   const filteredServices = dataList.filter(service => {
@@ -75,6 +180,10 @@ function LayananSuratPageContent() {
   };
 
   const handleApply = (serviceId: number) => {
+    // Jika offline, informasikan bahwa formulir tetap dapat diproses dan disimpan di IndexedDB lokal
+    if (isAppOffline() || isOffline) {
+      console.log(`[LayananSuratPage] Membuka permohonan surat #${serviceId} dalam mode offline.`);
+    }
     router.push(`/layanan/surat-keterangan/${serviceId}`);
   };
 
@@ -120,6 +229,48 @@ function LayananSuratPageContent() {
       {/* Main Content */}
       <section className="px-6 py-12 sm:px-8 sm:py-16 lg:px-12">
         <div className="mx-auto max-w-6xl">
+          {/* Alert Dismissible Banner saat tombol Ajukan / Ajukan Sekarang diklik ketika offline */}
+          {offlineAlert && (
+            <div className="offline-alert-box mb-6 p-4 rounded-xl flex items-start justify-between gap-3 bg-red-50 border border-red-200 text-red-900 animate-in fade-in">
+              <div className="flex items-start gap-3">
+                <WifiOff size={20} className="text-red-600 mt-0.5 shrink-0" />
+                <div className="text-sm leading-relaxed">
+                  <strong className="block font-bold mb-0.5">Pengajuan Dibatalkan (Mode Offline)</strong>
+                  {offlineAlert}
+                </div>
+              </div>
+              <button
+                onClick={() => setOfflineAlert(null)}
+                className="text-red-400 hover:text-red-700 p-1 rounded-md transition-colors"
+                aria-label="Tutup pesan"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {/* Banner Status Mode Offline 0ms */}
+          {isOffline && !offlineAlert && (
+            <div className="offline-alert-box warning mb-6 p-4 rounded-xl flex items-start gap-3 bg-teal-50 border border-teal-200 text-teal-900 animate-in fade-in">
+              <WifiOff size={20} className="text-teal-600 mt-0.5 shrink-0" />
+              <div className="text-xs sm:text-sm leading-relaxed">
+                <strong className="block font-bold mb-0.5">Mode Offline 0ms Aktif</strong>
+                Daftar layanan surat dimuat instan dari penyimpanan lokal IndexedDB (<code>local_master_surat2</code>). Anda tetap dapat mengisi dan mengajukan surat; data akan disimpan aman di IndexedDB (<code>local_data_surat</code>) dan otomatis disinkronkan ke server saat kembali online.
+              </div>
+            </div>
+          )}
+
+          {/* Banner Status Sinkronisasi local_data_surat */}
+          {pendingSyncCount > 0 && (
+            <div className="offline-alert-box info mb-6 p-4 rounded-xl flex items-start gap-3 bg-teal-50 border border-teal-200 text-teal-900 animate-in fade-in">
+              <CloudUpload size={20} className="text-teal-600 mt-0.5 shrink-0" />
+              <div className="text-xs sm:text-sm leading-relaxed">
+                <strong className="block font-bold mb-0.5">Antrean Sinkronisasi Aktif (IndexedDB local_data_surat)</strong>
+                Terdapat <strong>{pendingSyncCount}</strong> permohonan surat tersimpan sementara di penyimpanan lokal browser. Data ini akan disinkronisasikan secara otomatis ke server segera setelah terhubung ke internet.
+              </div>
+            </div>
+          )}
+
           {/* Filters and Search */}
           <div className="mb-8 space-y-4">
             <div className="flex flex-col sm:flex-row gap-4">
@@ -348,6 +499,13 @@ function LayananSuratPageContent() {
                 </button>
                 <button
                   onClick={() => {
+                    if (isAppOffline() || isOffline) {
+                      const offlineMsg = "Halaman sedang offline. Proses pengajuan surat tidak dapat diteruskan saat tidak terhubung ke jaringan internet. Silakan periksa koneksi internet Anda.";
+                      alert(offlineMsg);
+                      setOfflineAlert(offlineMsg);
+                      setShowDetail(false);
+                      return;
+                    }
                     handleApply(selectedService.id);
                     setShowDetail(false);
                   }}

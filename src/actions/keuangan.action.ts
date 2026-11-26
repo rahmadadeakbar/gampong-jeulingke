@@ -42,3 +42,31 @@ export async function deleteLaporanKeuanganAction(id: string | number) {
     return { success: false, error: error.message };
   }
 }
+
+import { SystemRepository } from "@/data/repository/system.repository";
+
+export async function getApbgConfigAction() {
+  try {
+    const row = await SystemRepository.getSystemBySlug('apbg_keuangan');
+    if (!row || !row.value) return { success: true, data: null };
+    const parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
+    return { success: true, data: parsed };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function saveApbgConfigAction(payload: any) {
+  try {
+    const valueStr = JSON.stringify(payload);
+    await SystemRepository.upsertSystemData({
+      slug: 'apbg_keuangan',
+      title: 'Data APBG Gampong',
+      value: valueStr,
+      updated_at: new Date().toISOString()
+    });
+    return { success: true, data: payload };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}

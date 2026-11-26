@@ -14,6 +14,10 @@ import { getPendudukByIdAction, getPendudukByNikAction } from '@/actions/pendudu
 import { submitSuratAction, editSuratAction, getDataSuratByIdAction } from '@/actions/surat.action';
 import { generateDocxAction } from '@/actions/generateDocx.action';
 import { getAllPejabatAction } from '@/actions/pejabat.action';
+import { db } from '@/lib/dexie';
+import { suratService, isAppOffline } from '@/lib/suratService';
+import { masterSurat2Db } from '@/lib/masterSurat2Db';
+import { pejabatDb } from '@/lib/pejabatDb';
 
 export default function EditSuratKeteranganForm() {
   const params = useParams();
@@ -88,37 +92,105 @@ export default function EditSuratKeteranganForm() {
   const fetchDataToEdit = async () => {
     setIsLoading(true);
     try {
-      // 1. Fetch data_surat
-      const suratRes = await getDataSuratByIdAction(suratId);
-      if (!suratRes.success || !suratRes.data) {
+      let dSurat: any = null;
+      let data: any = null;
+
+      // 1. Fetch data_surat: prioritaskan data lokal IndexedDB jika offline
+      if (isAppOffline()) {
+        try {
+          dSurat = await db.local_data_surat.get(Number(suratId));
+        } catch (dbErr) {
+          console.warn('[EditSurat] Gagal baca local_data_surat:', dbErr);
+        }
+      } else {
+        try {
+          const suratRes = await getDataSuratByIdAction(suratId);
+          if (suratRes.success && suratRes.data) {
+            dSurat = suratRes.data;
+          }
+        } catch (netErr) {
+          console.warn('[EditSurat] Gagal fetch server, coba fallback local_data_surat:', netErr);
+        }
+
+        if (!dSurat) {
+          try {
+            dSurat = await db.local_data_surat.get(Number(suratId));
+          } catch (dbErr) {
+            console.warn('[EditSurat] Fallback local_data_surat gagal:', dbErr);
+          }
+        }
+      }
+
+      if (!dSurat) {
         setMasterSurat(null);
         return;
       }
       
-      const dSurat = suratRes.data;
       setDataSurat(dSurat);
       
-      // 2. Fetch master_surat
-      const mRes = await getMasterSuratByIdAction(dSurat.master_id);
-      if (!mRes.success || !mRes.data) {
+      // 2. Fetch master_surat: server atau fallback masterSurat2Db
+      const targetMasterId = Number(dSurat.master_id ?? dSurat.masterId);
+      if (!isAppOffline()) {
+        try {
+          const mRes = await getMasterSuratByIdAction(String(targetMasterId));
+          if (mRes.success && mRes.data) {
+            data = mRes.data;
+          }
+        } catch (netErr) {
+          console.warn('[EditSurat] Gagal fetch master dari server:', netErr);
+        }
+      }
+
+      if (!data && masterSurat2Db) {
+        try {
+          data = await masterSurat2Db.local_master_surat2.get(targetMasterId);
+        } catch (mDbErr) {
+          console.warn('[EditSurat] Gagal baca masterSurat2Db:', mDbErr);
+        }
+      }
+
+      if (!data && dSurat.master) {
+        data = {
+          id: targetMasterId,
+          title: dSurat.master.title || 'Surat Keterangan',
+          template: dSurat.master.template || ''
+        };
+      }
+
+      if (!data) {
         setMasterSurat(null);
         return;
       }
       
-      const data = mRes.data;
       setMasterSurat(data);
 
       // Fetch Keuchik and Date
       const todayStr = new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
       setTodayDate(todayStr);
       let fetchedKeuchik = '';
-      const pRes = await getAllPejabatAction();
-      if (pRes.success && pRes.data) {
-        const k = pRes.data.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
-        if (k) {
-          fetchedKeuchik = k.title;
-          setKeuchikName(k.title);
-        }
+
+      if (!isAppOffline()) {
+        try {
+          const pRes = await getAllPejabatAction();
+          if (pRes.success && pRes.data) {
+            const k = pRes.data.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
+            if (k) {
+              fetchedKeuchik = k.title;
+              setKeuchikName(k.title);
+            }
+          }
+        } catch { }
+      }
+
+      if (!fetchedKeuchik && pejabatDb) {
+        try {
+          const cachedPejabat = await pejabatDb.local_data_pejabat.toArray();
+          const k = cachedPejabat.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
+          if (k && k.title) {
+            fetchedKeuchik = k.title;
+            setKeuchikName(k.title);
+          }
+        } catch { }
       }
 
       // Initialize Preserved Data from existing field JSON
@@ -140,9 +212,20 @@ export default function EditSuratKeteranganForm() {
       setFileData(initFileData);
 
       // Fetch Profile for Role context
-      const profRes = await getCurrentProfileAction();
-      if (profRes.success && profRes.profile) {
-        setUserProfile(profRes.profile);
+      if (!isAppOffline()) {
+        try {
+          const profRes = await getCurrentProfileAction();
+          if (profRes.success && profRes.profile) {
+            setUserProfile(profRes.profile);
+          }
+        } catch { }
+      }
+
+      if (typeof window !== 'undefined') {
+        const cachedMeta = sessionStorage.getItem('user_profile_meta');
+        if (cachedMeta) {
+          try { setUserProfile(JSON.parse(cachedMeta)); } catch { }
+        }
       }
 
       // Pre-fill existing data from dbField
@@ -280,22 +363,47 @@ export default function EditSuratKeteranganForm() {
         nosurat: preservedData?.nosurat || ''
       };
 
+      const mergedField = {
+        ...(dataSurat?.field || {}),
+        ...fieldData,
+        ...fullData,
+        ...fileData,
+        preservedData
+      };
 
-
-      const { session } = await getSessionAction();
-      payload.userId = session?.user?.id || null;
-
-      const res = await editSuratAction(suratId, payload);
-
-      if (!res.success) {
-        throw new Error(res.error || 'Gagal menyimpan perubahan data surat.');
+      // Jika offline: simpan langsung perubahan ke IndexedDB local_data_surat via Offline Mutation Engine
+      if (isAppOffline()) {
+        await suratService.mutateSuratFieldOffline(Number(suratId), mergedField, payload.nosurat);
+        setIsSubmitting(false);
+        setMessage('Perubahan data surat berhasil disimpan secara offline di IndexedDB (local_data_surat).');
+        alert('Mode Offline: Perubahan berhasil disimpan di IndexedDB lokal. Data akan disinkronkan ke server saat kembali online.');
+        return;
       }
 
-      setTimeout(() => {
-        setIsSubmitting(false);
-        setMessage('Perubahan data surat berhasil disimpan!');
-      }, 1500);
+      try {
+        const { session } = await getSessionAction();
+        payload.userId = session?.user?.id || null;
 
+        const res = await editSuratAction(suratId, payload);
+
+        if (!res.success) {
+          throw new Error(res.error || 'Gagal menyimpan perubahan data surat.');
+        }
+
+        // Sinkronkan juga ke cache IndexedDB lokal
+        await suratService.mutateSuratFieldOffline(Number(suratId), mergedField, payload.nosurat);
+
+        setTimeout(() => {
+          setIsSubmitting(false);
+          setMessage('Perubahan data surat berhasil disimpan!');
+        }, 1200);
+      } catch (netErr: any) {
+        console.warn('Mode offline terdeteksi saat menyimpan perubahan:', netErr);
+        await suratService.mutateSuratFieldOffline(Number(suratId), mergedField, payload.nosurat);
+        setIsSubmitting(false);
+        setMessage('Perubahan data surat berhasil disimpan secara offline di IndexedDB (local_data_surat).');
+        alert('Mode Offline: Perubahan berhasil disimpan di IndexedDB lokal.');
+      }
     } catch (err: any) {
       console.error(err);
 
@@ -390,7 +498,7 @@ export default function EditSuratKeteranganForm() {
                           value={searchNik}
                           onChange={(e) => setSearchNik(e.target.value.replace(/\D/g, ''))}
                           placeholder="Masukkan 16 digit NIK Anda..."
-                          className={`w-full rounded-lg border border-gray-300 pl-10 pr-4 py-3 focus:border-[#0f766e] focus:outline-none focus:ring-1 focus:ring-[#0f766e] transition-all ${!!pendudukData || userProfile?.role !== 'operator' ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
+                          className={`w-full rounded-lg border border-gray-300 pl-11 pr-4 py-3 focus:border-[#0f766e] focus:outline-none focus:ring-1 focus:ring-[#0f766e] transition-all ${!!pendudukData || userProfile?.role !== 'operator' ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
                           readOnly={userProfile?.role !== 'operator'}
                         />
                       </div>

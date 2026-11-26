@@ -8,6 +8,7 @@ import PublicFooter from '@/components/PublicFooter';
 import { useState, useEffect } from 'react';
 import { jamKantor } from '@/data/mock/beranda';
 import { getProfilDesaDataAction } from '@/actions/profildesa.action';
+import { systemDb } from '@/lib/systemDb';
 
 export default function KontakPage() {
   const [loading, setLoading] = useState(true);
@@ -22,7 +23,29 @@ export default function KontakPage() {
   });
 
   useEffect(() => {
+    // 1. Muat dari IndexedDB local_data_system via Dexie.js (0ms)
+    if (systemDb) {
+      systemDb.local_data_system
+        .get('system_config')
+        .then((cached) => {
+          if (cached && cached.data) {
+            const mappedSystem: Record<string, string> = {};
+            Object.keys(cached.data).forEach(key => {
+              mappedSystem[key] = cached.data[key]?.value || cached.data[key] || '';
+            });
+            setSystemData(mappedSystem);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+    }
+
+    // 2. Jika online, perbarui dari server
     const fetchData = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setLoading(false);
+        return;
+      }
       try {
         const { success, systemMap } = await getProfilDesaDataAction();
         if (success && systemMap) {
@@ -33,7 +56,7 @@ export default function KontakPage() {
           setSystemData(mappedSystem);
         }
       } catch (e) {
-        console.error("Gagal memuat kontak:", e);
+        console.warn("Gagal memuat kontak dari server:", e);
       } finally {
         setLoading(false);
       }
@@ -164,6 +187,33 @@ ${formData.pesan}`;
                 </p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Lokasi Peta / Google Maps */}
+      <section className="w-full px-6 py-16 sm:px-8 sm:py-20 lg:px-12 border-b border-gray-100">
+        <div className="mx-auto max-w-6xl">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#0f766e]/10 px-4 py-1.5 mb-3">
+              <MapPin size={16} className="text-[#0f766e]" />
+              <span className="text-xs font-semibold text-[#0f766e] uppercase tracking-wider">Peta Lokasi</span>
+            </div>
+            <h2 className="text-3xl font-bold text-gray-900">Lokasi Kantor Keuchik Gampong Jeulingke</h2>
+            <p className="mt-2 text-sm text-gray-600">Temukan lokasi kantor pelayanan Gampong Jeulingke melalui peta di bawah ini</p>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+            <iframe
+              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d647.2551918645796!2d95.34626534476337!3d5.576320933382383!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3040379333f2dd8f%3A0xcc6ce818008af8b!2sKantor%20Keuchik%20Gampong%20Jeulingke!5e1!3m2!1sen!2sid!4v1794768923004!5m2!1sen!2sid"
+              width="100%"
+              height="450"
+              style={{ border: 0 }}
+              allowFullScreen
+              loading="lazy"
+              referrerPolicy="strict-origin-when-cross-origin"
+              title="Lokasi Kantor Keuchik Gampong Jeulingke"
+              className="w-full h-[360px] sm:h-[450px]"
+            />
           </div>
         </div>
       </section>

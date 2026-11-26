@@ -3,9 +3,15 @@
 import { PendudukService } from "@/data/services/penduduk.service";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
-export async function getPendudukPaginatedAction(page: number, limit: number, searchQuery: string = '', dusunFilter: string = 'all') {
+export async function getPendudukPaginatedAction(
+  page: number,
+  limit: number,
+  searchQuery: string = '',
+  dusunFilter: string = 'all',
+  kategoriFilter: string = 'all'
+) {
   try {
-    const result = await PendudukService.getPendudukPaginated(page, limit, searchQuery, dusunFilter);
+    const result = await PendudukService.getPendudukPaginated(page, limit, searchQuery, dusunFilter, kategoriFilter);
     return { success: true, data: result.data, count: result.count };
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -43,6 +49,15 @@ export async function getPendudukByIdAction(id: string) {
 export async function savePendudukAction(payload: any) {
   try {
     const data = await PendudukService.savePenduduk(payload);
+    return { success: true, data };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function togglePendudukFlagAction(id: string, field: 'pnydng_cct' | 'is_miskin', value: number) {
+  try {
+    const data = await PendudukService.updatePendudukFlag(id, field, value);
     return { success: true, data };
   } catch (error: any) {
     return { success: false, error: error.message };

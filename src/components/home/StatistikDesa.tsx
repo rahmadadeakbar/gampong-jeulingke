@@ -27,6 +27,7 @@ import {
   KELOMPOK_USIA_DICT
 } from '@/libs/dictionary';
 import { getStatistikFrontpageAction } from '@/actions/statistik.action';
+import { statDb } from '@/lib/statDb';
 
 const COLORS = ['#0f766e', '#14b8a6', '#047857', '#10b981', '#34d399', '#059669', '#065f46'];
 
@@ -35,14 +36,65 @@ export default function StatistikDesa() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+
+    // 1. Load data dari indexdb local_stat_desa melalui dexie.js lalu setData() ke komponen
+    if (statDb) {
+      statDb.local_stat_desa
+        .get('frontpage')
+        .then((cached) => {
+          if (isMounted && cached && cached.data) {
+            setData(cached.data);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('[StatistikDesa] Gagal memuat cache statistik dari Dexie:', err);
+        });
+    }
+
+    // 2. Strategi Timeout Race: jika dalam 4 detik (4000ms) server belum merespon,
+    // perlakukan sebagai offline -> hentikan loading dan tampilkan data Dexie / fallback lokal
+    const timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('[StatistikDesa] Timeout 4s terlampaui: server lambat, dialihkan ke perlakuan mode offline');
+        setLoading(false);
+      }
+    }, 4000);
+
+    // 3. Load data dari server (getStatistikFrontpageAction) secara async -> simpan ke indexdb local_stat_desa -> setData() ke komponen
     getStatistikFrontpageAction()
-      .then(res => {
+      .then(async (res) => {
+        if (!isMounted) return;
         if (res.success && res.data) {
+          if (statDb) {
+            try {
+              await statDb.local_stat_desa.put({
+                id: 'frontpage',
+                data: res.data,
+                updated_at: new Date().toISOString(),
+              });
+            } catch (err) {
+              console.warn('[StatistikDesa] Gagal menyimpan cache statistik ke Dexie:', err);
+            }
+          }
           setData(res.data);
         }
       })
-      .catch(err => console.error("API Statistik Error:", err))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        console.error('API Statistik Error:', err);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        if (isMounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   const hasLive = !!data && data.totalWarga !== undefined;
@@ -55,7 +107,8 @@ export default function StatistikDesa() {
   const perempuan = hasLive ? data.totalPerempuan : defaultMonografi.perempuan;
   const suratDiproses = hasLive ? data.totalSuratDiproses : 0;
   const wargaPindah = hasLive ? data.totalWargaPindah : 0;
-  const totalDisabilitas = hasLive ? data.totalDisabilitas : 0;
+  const totalDisabilitas = hasLive ? (data.totalDisabilitas ?? 0) : 0;
+  const totalMiskin = hasLive ? (data.totalMiskin ?? 0) : 0;
 
   // Chart Data Preparation
   const genderData = [
@@ -79,7 +132,7 @@ export default function StatistikDesa() {
   const liveStatusKawin = hasLive && data.byStatusKawin
     ? Object.keys(data.byStatusKawin).map(k => {
       const st = STATUS_KAWIN_DICT[Number(k)];
-      return { name: st || 'Lainnya', value: data.byStatusKawin[k] };
+      return { name: st || (isNaN(Number(k)) ? k : 'Lainnya'), value: data.byStatusKawin[k] };
     })
     : statusPernikahanDefault;
 
@@ -87,7 +140,7 @@ export default function StatistikDesa() {
   const livePendidikan = hasLive && data.byPendidikan
     ? Object.keys(data.byPendidikan).map(k => {
       const pd = PENDIDIKAN_DICT[Number(k)];
-      return { name: pd || 'Lainnya', value: data.byPendidikan[k] };
+      return { name: pd || (isNaN(Number(k)) ? k : 'Lainnya'), value: data.byPendidikan[k] };
     })
     : tingkatPendidikanDefault;
 
@@ -104,6 +157,7 @@ export default function StatistikDesa() {
 
     Object.keys(data.byUmur).forEach(ageStr => {
       const age = Number(ageStr);
+      if (isNaN(age) || age < 0 || age > 120) return;
       const count = data.byUmur[ageStr];
       if (age <= 5) ageGroups['Balita (0-5)'] += count;
       else if (age <= 12) ageGroups['Anak (6-12)'] += count;
@@ -133,6 +187,28 @@ export default function StatistikDesa() {
   const liveShdk = hasLive && data.byShdk
     ? Object.keys(data.byShdk).map(k => ({ name: k, value: data.byShdk[k] }))
     : [{ name: 'Belum Ada Data', value: 0 }];
+
+  // Group Disabilitas (per dusun jika ada data, atau perbandingan Disabilitas vs Non-Disabilitas)
+  const disabilitasDusunEntries = hasLive && data.disabilitasByDusun
+    ? Object.keys(data.disabilitasByDusun).map(k => ({ name: k, value: data.disabilitasByDusun[k] }))
+    : [];
+  const disabilitasChartData = disabilitasDusunEntries.length > 0
+    ? disabilitasDusunEntries
+    : [
+        { name: 'Penyandang Disabilitas', value: totalDisabilitas },
+        { name: 'Non-Disabilitas', value: Math.max(0, totalJiwa - totalDisabilitas) }
+      ];
+
+  // Group Keluarga Miskin (per dusun jika ada data, atau perbandingan Miskin vs Non-Miskin)
+  const miskinDusunEntries = hasLive && data.miskinByDusun
+    ? Object.keys(data.miskinByDusun).map(k => ({ name: k, value: data.miskinByDusun[k] }))
+    : [];
+  const miskinChartData = miskinDusunEntries.length > 0
+    ? miskinDusunEntries
+    : [
+        { name: 'Keluarga Miskin', value: totalMiskin },
+        { name: 'Non-Miskin', value: Math.max(0, totalJiwa - totalMiskin) }
+      ];
 
   if (loading) {
     return (
@@ -202,9 +278,9 @@ export default function StatistikDesa() {
           {areaKPI('Total Jiwa Terdaftar', totalPenduduk.toLocaleString('id-ID'), <Users size={28} className="text-white/80" />)}
           {areaKPI('Kepala Keluarga (KK)', totalKK.toLocaleString('id-ID'), <Home size={28} className="text-white/80" />)}
           {areaKPI('Warga Disabilitas', totalDisabilitas.toLocaleString('id-ID'), <HeartPulse size={28} className="text-white/80" />)}
+          {areaKPI('Keluarga Miskin', totalMiskin.toLocaleString('id-ID'), <Activity size={28} className="text-white/80" />)}
           {areaKPI('Memiliki Akta Lahir', totalAktaLahir.toLocaleString('id-ID'), <FileCheck size={28} className="text-white/80" />)}
           {areaKPI('Memiliki Akta Kawin', totalAktaKawin.toLocaleString('id-ID'), <FileBadge size={28} className="text-white/80" />)}
-          {areaKPI('Surat Diproses', suratDiproses.toLocaleString('id-ID'), <FileText size={28} className="text-white/80" />)}
         </div>
 
         <div className="grid gap-8 lg:grid-cols-2">
@@ -360,6 +436,50 @@ export default function StatistikDesa() {
               </ResponsiveContainer>
             </div>
           ))}
+
+          {/* Grafik Disabilitas */}
+          {chartCard(
+            'Data Penyandang Disabilitas',
+            disabilitasDusunEntries.length > 0
+              ? `Sebaran penyandang disabilitas per dusun (Total: ${totalDisabilitas.toLocaleString('id-ID')} Jiwa)`
+              : `Perbandingan penyandang disabilitas (Total: ${totalDisabilitas.toLocaleString('id-ID')} Jiwa)`,
+            <HeartPulse size={20} className="text-[#0f766e]" />,
+            (
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={disabilitasChartData} margin={{ top: 10, right: 10, left: -20, bottom: 40 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                    <XAxis dataKey="name" tick={barTickProps} angle={-20} textAnchor="end" height={55} interval={0} />
+                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                    <Tooltip cursor={{ fill: '#f3f4f6' }} formatter={(value) => [`${value} Jiwa`, 'Jumlah']} />
+                    <Bar dataKey="value" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )
+          )}
+
+          {/* Grafik Keluarga Miskin */}
+          {chartCard(
+            'Data Keluarga Miskin',
+            miskinDusunEntries.length > 0
+              ? `Sebaran keluarga miskin per dusun (Total: ${totalMiskin.toLocaleString('id-ID')} Jiwa)`
+              : `Perbandingan keluarga miskin (Total: ${totalMiskin.toLocaleString('id-ID')} Jiwa)`,
+            <Activity size={20} className="text-amber-600" />,
+            (
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={miskinChartData} margin={{ top: 10, right: 10, left: -20, bottom: 40 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                    <XAxis dataKey="name" tick={barTickProps} angle={-20} textAnchor="end" height={55} interval={0} />
+                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                    <Tooltip cursor={{ fill: '#f3f4f6' }} formatter={(value) => [`${value} Jiwa`, 'Jumlah']} />
+                    <Bar dataKey="value" fill="#d97706" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )
+          )}
 
         </div>
       </div>

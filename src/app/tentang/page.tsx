@@ -7,6 +7,7 @@ import PublicHeader from '@/components/PublicHeader';
 import PublicFooter from '@/components/PublicFooter';
 import { desaInfo } from '@/data/mock/beranda';
 import { getSystemConfigAction } from '@/actions/system.action';
+import { systemDb } from '@/lib/systemDb';
 
 const profileStats = [
   { icon: Users, label: "Jumlah Penduduk", value: "3.245", subtitle: "jiwa" },
@@ -27,12 +28,33 @@ export default function TentangPage() {
   const [systemData, setSystemData] = useState<Record<string, any>>({});
 
   useEffect(() => {
-    // Fetch System Data
-    getSystemConfigAction()
-      .then(res => {
-        if (res.success && res.data) setSystemData(res.data);
-      })
-      .catch(err => console.error("Error fetching system info:", err));
+    // 1. Muat dari IndexedDB local_data_system via Dexie.js (0ms)
+    if (systemDb) {
+      systemDb.local_data_system
+        .get('system_config')
+        .then((cached) => {
+          if (cached && cached.data) setSystemData(cached.data);
+        })
+        .catch(() => {});
+    }
+
+    // 2. Jika online, perbarui dari server
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      getSystemConfigAction()
+        .then(res => {
+          if (res.success && res.data) {
+            setSystemData(res.data);
+            if (systemDb) {
+              systemDb.local_data_system.put({
+                id: 'system_config',
+                data: res.data,
+                updated_at: new Date().toISOString()
+              }).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
 
   return (

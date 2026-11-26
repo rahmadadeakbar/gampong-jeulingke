@@ -6,6 +6,11 @@ import PublicHeader from '@/components/PublicHeader';
 import PublicFooter from '@/components/PublicFooter';
 import { getProfilDesaDataAction } from '@/actions/profildesa.action';
 import StrukturPejabat from '@/components/home/StrukturPejabat';
+import { profileDb } from '@/lib/profileDb';
+import { systemDb } from '@/lib/systemDb';
+import { dusunDb } from '@/lib/dusunDb';
+import { pejabatDb } from '@/lib/pejabatDb';
+import { layananDb } from '@/lib/layananDb';
 
 export default function ProfilDesaPage() {
   const [loading, setLoading] = useState(true);
@@ -17,36 +22,217 @@ export default function ProfilDesaPage() {
   const [layananData, setLayananData] = useState<any[]>([]);
 
   useEffect(() => {
+    // Helper: Timeout race 4 detik (perlakukan sebagai offline jika server lambat > 4 detik)
+    const timeoutPromise = <T,>(promise: Promise<T>, ms: number = 4000): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT_4S')), ms)),
+      ]);
+
+    // 1. Tampilkan data dari IndexedDB local_data_profile melalui dexie.js terlebih dahulu di baris 33
+    if (profileDb) {
+      profileDb.local_data_profile
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            const detailObj: Record<string, string> = {};
+            const detailImgObj: Record<string, string> = {};
+            cached.forEach((row: any) => {
+              if (row.slug) {
+                detailObj[row.slug] = row.value || '';
+                if (row.image) {
+                  detailImgObj[row.slug] = row.image;
+                }
+              }
+            });
+            setDetailData(detailObj); // Baris 33: Tampilkan data dari IndexedDB local_data_profile terlebih dahulu
+            setDetailImageData(detailImgObj);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('[ProfilDesaPage] Gagal memuat cache local_data_profile dari Dexie:', err);
+        });
+    }
+
+    // 1. Tampilkan data dari IndexedDB local_data_system melalui dexie.js terlebih dahulu di baris 93
+    if (systemDb) {
+      systemDb.local_data_system
+        .get('system_config')
+        .then((cached) => {
+          if (cached && cached.data) {
+            const sysMap = cached.data;
+            const mappedSystem: Record<string, string> = {};
+            Object.keys(sysMap).forEach((key) => {
+              mappedSystem[key] = sysMap[key]?.value || '';
+            });
+            mappedSystem['title'] = sysMap['nama-desa']?.value || sysMap['title']?.value || 'Gampong';
+            setSystemData(mappedSystem); // Baris 93: Tampilkan data dari IndexedDB local_data_system terlebih dahulu
+          }
+        })
+        .catch((err) => {
+          console.warn('[ProfilDesaPage] Gagal memuat cache local_data_system dari Dexie:', err);
+        });
+    }
+
+    // 1. Tampilkan data dari IndexedDB local_data_dusun melalui dexie.js terlebih dahulu di baris 129
+    if (dusunDb) {
+      dusunDb.local_data_dusun
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setDusunData(cached); // Tampilkan data dari IndexedDB local_data_dusun terlebih dahulu
+          }
+        })
+        .catch((err) => {
+          console.warn('[ProfilDesaPage] Gagal memuat cache local_data_dusun dari Dexie:', err);
+        });
+    }
+
+    // 1. Tampilkan data dari IndexedDB local_data_pejabat melalui dexie.js terlebih dahulu di baris 161
+    if (pejabatDb) {
+      pejabatDb.local_data_pejabat
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setPejabatData([...cached].sort((a: any, b: any) => (a.urut || 0) - (b.urut || 0))); // Tampilkan data dari IndexedDB local_data_pejabat terlebih dahulu
+          }
+        })
+        .catch((err) => {
+          console.warn('[ProfilDesaPage] Gagal memuat cache local_data_pejabat dari Dexie:', err);
+        });
+    }
+
+    // 1. Tampilkan data dari IndexedDB local_data_layanan melalui dexie.js terlebih dahulu di baris 191
+    if (layananDb) {
+      layananDb.local_data_layanan
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setLayananData(cached.slice(0, 4)); // Tampilkan data dari IndexedDB local_data_layanan terlebih dahulu
+          }
+        })
+        .catch((err) => {
+          console.warn('[ProfilDesaPage] Gagal memuat cache local_data_layanan dari Dexie:', err);
+        });
+    }
+
+    // 2. Download dari server dengan fungsi SystemService.getSystemConfigAsMap(), getAllDesaDetail(), DusunService.getAllDusun(), PejabatService.getAllPejabat(), dan LayananService.getAllLayanan() (via getProfilDesaDataAction()) -> simpan ke indexdb melalui dexie.js
     const fetchData = async () => {
       try {
-        const { success, detailData: dData, systemMap, dusunData: dsData, pejabatData: pData, layananData: lData } = await getProfilDesaDataAction();
+        const {
+          success,
+          detailData: dData,
+          systemMap,
+          dusunData: dsData,
+          pejabatData: pData,
+          layananData: lData,
+          allLayanan,
+        } = await timeoutPromise(getProfilDesaDataAction(), 4000);
 
         if (success) {
-          const detailObj: Record<string, string> = {};
-          const detailImgObj: Record<string, string> = {};
-          dData?.forEach((row: any) => {
-            detailObj[row.slug] = row.value || '';
-            if (row.image) {
-              detailImgObj[row.slug] = row.image;
+          if (dData) {
+            // Simpan ke indexdb local_data_profile melalui dexie.js
+            if (profileDb && dData.length > 0) {
+              const pdb = profileDb;
+              try {
+                await pdb.transaction('rw', pdb.local_data_profile, async () => {
+                  await pdb.local_data_profile.clear();
+                  await pdb.local_data_profile.bulkAdd(dData);
+                });
+              } catch (err) {
+                console.warn('[ProfilDesaPage] Gagal menyimpan ke IndexedDB local_data_profile:', err);
+              }
             }
-          });
-          setDetailData(detailObj);
-          setDetailImageData(detailImgObj);
+
+            const detailObj: Record<string, string> = {};
+            const detailImgObj: Record<string, string> = {};
+            dData.forEach((row: any) => {
+              detailObj[row.slug] = row.value || '';
+              if (row.image) {
+                detailImgObj[row.slug] = row.image;
+              }
+            });
+            setDetailData(detailObj);
+            setDetailImageData(detailImgObj);
+          }
 
           if (systemMap) {
+            // Simpan ke indexdb local_data_system melalui dexie.js
+            if (systemDb) {
+              try {
+                await systemDb.local_data_system.put({
+                  id: 'system_config',
+                  data: systemMap,
+                  updated_at: new Date().toISOString(),
+                });
+              } catch (err) {
+                console.warn('[ProfilDesaPage] Gagal menyimpan ke IndexedDB local_data_system:', err);
+              }
+            }
+
             const mappedSystem: Record<string, string> = {};
-            Object.keys(systemMap).forEach(key => {
+            Object.keys(systemMap).forEach((key) => {
               mappedSystem[key] = systemMap[key]?.value || '';
             });
             mappedSystem['title'] = systemMap['nama-desa']?.value || systemMap['title']?.value || 'Gampong';
             setSystemData(mappedSystem);
           }
-          if (dsData) setDusunData(dsData);
-          if (pData) setPejabatData([...pData].sort((a: any, b: any) => (a.urut || 0) - (b.urut || 0)));
-          if (lData) setLayananData(lData);
+
+          if (dsData) {
+            // 2. Download dari server dengan DusunService.getAllDusun() (src/actions/profildesa.action.ts:14) -> simpan ke indexdb local_data_dusun melalui dexie.js
+            if (dusunDb && dsData.length > 0) {
+              const ddb = dusunDb;
+              try {
+                await ddb.transaction('rw', ddb.local_data_dusun, async () => {
+                  await ddb.local_data_dusun.clear();
+                  await ddb.local_data_dusun.bulkAdd(dsData);
+                });
+              } catch (err) {
+                console.warn('[ProfilDesaPage] Gagal menyimpan ke IndexedDB local_data_dusun:', err);
+              }
+            }
+            setDusunData(dsData);
+          }
+
+          if (pData) {
+            // 2. Download dari server dengan PejabatService.getAllPejabat() (src/actions/profildesa.action.ts:15) -> simpan ke indexdb local_data_pejabat melalui dexie.js
+            if (pejabatDb && pData.length > 0) {
+              const pdb = pejabatDb;
+              try {
+                await pdb.transaction('rw', pdb.local_data_pejabat, async () => {
+                  await pdb.local_data_pejabat.clear();
+                  await pdb.local_data_pejabat.bulkAdd(pData);
+                });
+              } catch (err) {
+                console.warn('[ProfilDesaPage] Gagal menyimpan ke IndexedDB local_data_pejabat:', err);
+              }
+            }
+            setPejabatData([...pData].sort((a: any, b: any) => (a.urut || 0) - (b.urut || 0)));
+          }
+          if (lData) {
+            // 2. Download dari server dengan LayananService.getAllLayanan() (src/actions/profildesa.action.ts:16) -> simpan ke indexdb local_data_layanan melalui dexie.js
+            const toSave = (allLayanan && allLayanan.length > 0) ? allLayanan : lData;
+            if (layananDb && toSave.length > 0) {
+              const ldb = layananDb;
+              try {
+                await ldb.transaction('rw', ldb.local_data_layanan, async () => {
+                  await ldb.local_data_layanan.clear();
+                  await ldb.local_data_layanan.bulkAdd(toSave);
+                });
+              } catch (err) {
+                console.warn('[ProfilDesaPage] Gagal menyimpan ke IndexedDB local_data_layanan:', err);
+              }
+            }
+            setLayananData(lData);
+          }
         }
-      } catch (e) {
-        console.error(e);
+      } catch (e: any) {
+        if (e?.message === 'TIMEOUT_4S') {
+          console.warn('[ProfilDesaPage] Server timeout > 4s, fallback ke offline IndexedDB cache.');
+        } else {
+          console.error('[ProfilDesaPage] Error saat fetch profil desa:', e);
+        }
       } finally {
         setLoading(false);
       }

@@ -256,47 +256,94 @@ function MasterSuratPageContent() {
     item.kode.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const totalSuratCount = dataList.length;
+  const aktifSuratCount = dataList.filter(item => item.flag_aktif !== false).length;
+  const wargaSuratCount = dataList.filter(item => item.is_warga).length;
+  const miskinSuratCount = dataList.filter(item => item.is_miskin).length;
+
   return (
-    <main className="flex-1 w-full bg-gray-50/50 min-h-screen">
-      {/* Header Section */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
-            <Link href="/operator" className="hover:text-[#0f766e] transition-colors">Dashboard</Link>
-            <ChevronRight size={16} />
-            <span>Buat Surat</span>
-            <ChevronRight size={16} />
-            <span className="text-gray-900 font-medium">Master Surat</span>
+    <main className="flex-1 w-full bg-slate-50/70 min-h-screen pb-16">
+      {/* ========================================================================= */}
+      {/* 1. EXECUTIVE HEADER BANNER WITH STAT METRICS                              */}
+      {/* ========================================================================= */}
+      <div className="bg-gradient-to-r from-emerald-900 via-teal-800 to-teal-900 text-white shadow-md border-b border-teal-700/50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+          {/* Breadcrumb Navigation */}
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-emerald-200/80 mb-3.5">
+            <Link href="/operator" className="hover:text-white transition-colors">Dashboard</Link>
+            <ChevronRight size={14} className="text-emerald-400/60" />
+            <span className="text-emerald-200/90">Buat Surat</span>
+            <ChevronRight size={14} className="text-emerald-400/60" />
+            <span className="text-white font-semibold">Master Surat</span>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
+            {/* Title & Description */}
             <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Master Surat</h1>
-              <p className="text-sm text-gray-500 mt-1">Kelola template form dan data surat yang tersedia untuk diajukan.</p>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-xs font-semibold uppercase tracking-wider mb-2">
+                <FileText size={13} />
+                <span>Layanan Persuratan &bull; Format &amp; Master Template</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
+                Master Template Surat
+              </h1>
+              <p className="text-sm text-emerald-100/80 mt-1 max-w-2xl leading-relaxed">
+                Kelola form isian data, parameter otomatis, aturan pemohon, serta berkas template dokumen Word (.docx) untuk surat resmi Gampong Jeulingke.
+              </p>
             </div>
-            <button
-              onClick={handleOpenAddModal}
-              className="inline-flex items-center justify-center gap-2 bg-[#0f766e] hover:bg-[#0d645d] text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm"
-            >
-              <Plus size={18} />
-              Tambah Surat
-            </button>
+
+            {/* Quick Metrics Cards & Primary Action */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 w-full lg:w-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/15 text-center min-w-[85px] sm:min-w-[95px]">
+                  <div className="text-[11px] text-emerald-200 font-medium">Total Surat</div>
+                  <div className="text-xl sm:text-2xl font-black text-white mt-0.5">{totalSuratCount}</div>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/15 text-center min-w-[85px] sm:min-w-[95px]">
+                  <div className="text-[11px] text-emerald-200 font-medium">Surat Aktif</div>
+                  <div className="text-xl sm:text-2xl font-black text-emerald-300 mt-0.5">{aktifSuratCount}</div>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/15 text-center min-w-[85px] sm:min-w-[95px]">
+                  <div className="text-[11px] text-emerald-200 font-medium">Khusus Warga</div>
+                  <div className="text-xl sm:text-2xl font-black text-teal-200 mt-0.5">{wargaSuratCount}</div>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/15 text-center min-w-[85px] sm:min-w-[95px]">
+                  <div className="text-[11px] text-emerald-200 font-medium">Khusus Miskin</div>
+                  <div className="text-xl sm:text-2xl font-black text-amber-300 mt-0.5">{miskinSuratCount}</div>
+                </div>
+              </div>
+
+              <button
+                onClick={handleOpenAddModal}
+                className="inline-flex items-center justify-center gap-2 bg-emerald-400 hover:bg-emerald-300 text-teal-950 font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-lg hover:shadow-emerald-500/20 active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <Plus size={18} className="stroke-[2.5]" />
+                <span>Tambah Surat</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      {/* ========================================================================= */}
+      {/* 2. MAIN BODY CONTENT                                                      */}
+      {/* ========================================================================= */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           {/* Search & Actions Bar */}
-          <div className="p-5 border-b border-gray-200 bg-gray-50/50">
-            <div className="relative max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+          <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18} />
               <input
                 type="text"
                 placeholder="Cari surat berdasarkan kode atau judul..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0f766e] transition-all"
+                className="w-full pl-11 pr-4 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0f766e] transition-all"
               />
+            </div>
+            <div className="text-xs text-slate-500 font-medium">
+              Menampilkan <span className="font-bold text-slate-800">{filteredData.length}</span> dari {totalSuratCount} template surat
             </div>
           </div>
 

@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
+const protectedRoutes = ['/administrator', '/operator', '/kepala-desa', '/sekretaris-desa', '/kaur-keuangan', '/petugas-layanan', '/warga', '/tandatangan', '/layanan/surat-offline'];
+
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -25,9 +27,17 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // Memicu refresh token bila access token sudah kedaluwarsa.
-  // Jangan hapus / jangan tambahkan logika di antara createServerClient dan getUser.
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  const path = request.nextUrl.pathname;
+  const isProtected = protectedRoutes.some(route => path.startsWith(route));
+
+  if (isProtected && !user) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    url.searchParams.set('redirect', path);
+    return NextResponse.redirect(url);
+  }
 
   return supabaseResponse;
 }

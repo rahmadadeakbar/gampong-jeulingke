@@ -1,7 +1,7 @@
 'use client';
 import { getSessionAction } from '@/actions/auth.action';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -14,6 +14,9 @@ import { getPendudukByIdAction, getPendudukByNikAction } from '@/actions/pendudu
 import { submitSuratAction } from '@/actions/surat.action';
 import { generateDocxAction } from '@/actions/generateDocx.action';
 import { getAllPejabatAction } from '@/actions/pejabat.action';
+import { suratService, isAppOffline } from '@/lib/suratService';
+import { masterSurat2Db } from '@/lib/masterSurat2Db';
+import { pejabatDb } from '@/lib/pejabatDb';
 
 export default function SuratKeteranganDynamicForm() {
   const params = useParams();
@@ -24,7 +27,26 @@ export default function SuratKeteranganDynamicForm() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [masterSurat, setMasterSurat] = useState<any>(null);
-  const [userProfile, setUserProfile] = useState<any>(null);
+  const [userProfile, setUserProfile] = useState<any>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const cachedMeta = sessionStorage.getItem('user_profile_meta');
+      const localSession = localStorage.getItem('user_session');
+      const parsedSession = localSession ? JSON.parse(localSession) : {};
+      const parsedMeta = cachedMeta ? JSON.parse(cachedMeta) : {};
+      if (parsedMeta.role || parsedSession.role) {
+        return {
+          role: parsedMeta.role || parsedSession.role,
+          nik: parsedMeta.nik || parsedSession.nik || null,
+          isKadus: Boolean(parsedMeta.isKadus),
+          kadusDusunIds: parsedMeta.kadusDusunIds || [],
+          id: parsedSession.userId || null,
+          userId: parsedSession.userId || null
+        };
+      }
+    } catch { }
+    return null;
+  });
   const [preservedData, setPreservedData] = useState<any>(null);
 
   // Preserved Variable States
@@ -47,9 +69,54 @@ export default function SuratKeteranganDynamicForm() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [autoSaveNotification, setAutoSaveNotification] = useState<string | null>(null);
+
+  // Ref penampung form value terkini agar interval auto-save selalu membaca nilai paling baru
+  const formPayloadRef = useRef<any>(null);
+  formPayloadRef.current = {
+    nik: searchNik,
+    masterId: masterSurat?.id,
+    userId: userProfile?.id || null,
+    fieldData,
+    fullData,
+    fileData,
+    preservedData,
+    dusun: pendudukData?.dusun || null,
+    nosurat: preservedData?.nosurat || '',
+    url: typeof window !== 'undefined' ? window.location.pathname : `/layanan/surat-keterangan/${masterSurat?.id}`
+  };
+
+  // Jalankan fungsi suratService.draftAutoSave(payload) setiap 15 detik saat pendudukData is not null
+  useEffect(() => {
+    if (!pendudukData || !masterSurat?.id) return;
+
+    const interval = setInterval(async () => {
+      const currentPayload = formPayloadRef.current;
+      if (currentPayload && currentPayload.masterId && currentPayload.nik) {
+        try {
+          await suratService.draftAutoSave(currentPayload);
+          const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          setAutoSaveNotification(`Draf otomatis tersimpan (${timeStr})`);
+          setTimeout(() => {
+            setAutoSaveNotification(null);
+          }, 3500);
+        } catch (e) {
+          console.error("Gagal auto-save draf:", e);
+        }
+      }
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [pendudukData, masterSurat?.id]);
 
   useEffect(() => {
     fetchMasterSurat();
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller && suratId) {
+      navigator.serviceWorker.controller.postMessage({
+        type: 'PRECACHE_SURAT_ROUTES',
+        routes: [`/layanan/surat-keterangan/${suratId}`]
+      });
+    }
   }, [suratId]);
 
   const applyAndValidatePenduduk = (pData: any, mSurat: any) => {
@@ -84,14 +151,100 @@ export default function SuratKeteranganDynamicForm() {
     return true;
   };
 
+  // Helper: batas waktu 4 detik (4000ms), jika lewat anggap offline / fallback lokal
+  const withTimeout = <T,>(promise: Promise<T>, ms: number = 4000): Promise<T> => {
+    return Promise.race([
+      promise,
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error('TIMEOUT_EXCEEDED_4S')), ms)
+      ),
+    ]);
+  };
+
   const fetchMasterSurat = async () => {
     setIsLoading(true);
-    try {
-      const res = await getMasterSuratByIdAction(suratId as string);
-      const data = res.data;
-      const error = !res.success;
+    // Safety timer 4.5 detik untuk memastikan UI tidak pernah beku lebih dari 4 detik
+    const safetyTimeout = setTimeout(() => {
+      console.warn('[Form Surat] Safety Timeout 4s terlampaui: memaksa selesai loading');
+      setIsLoading(false);
+    }, 4500);
 
-      if (error || !data) {
+    try {
+      let data: any = null;
+      // Jika offline: batalkan request download data master surat dari server, teruskan dengan data local
+      if (isAppOffline()) {
+        console.log('[Form Surat] Perangkat offline: membatalkan getMasterSuratByIdAction, meneruskan data local');
+      } else {
+        try {
+          const res = await withTimeout(getMasterSuratByIdAction(suratId as string), 4000);
+          if (res.success && res.data) {
+            data = res.data;
+            if (typeof window !== 'undefined') {
+              localStorage.setItem(`master_surat_${suratId}`, JSON.stringify(data));
+            }
+          }
+        } catch (err: any) {
+          if (err?.message === 'TIMEOUT_EXCEEDED_4S') {
+            console.warn('[Form Surat] getMasterSuratByIdAction melebihi 4 detik: beralih ke perlakuan offline');
+          } else {
+            console.warn('Gagal fetch master surat dari server (mode offline):', err);
+          }
+        }
+      }
+
+      // Fallback cache offline: Periksa IndexedDB local_master_surat2 via Dexie.js
+      if (!data && masterSurat2Db) {
+        try {
+          const cachedDb = await masterSurat2Db.local_master_surat2.get(Number(suratId));
+          if (cachedDb) {
+            data = cachedDb;
+            console.log(`[Form Surat] Berhasil memuat master surat #${suratId} dari Dexie local_master_surat2`);
+          }
+        } catch (dbErr) {
+          console.warn('[Form Surat] Gagal membaca masterSurat2Db:', dbErr);
+        }
+      }
+
+      // Fallback cache offline
+      if (!data && typeof window !== 'undefined') {
+        const cached = localStorage.getItem(`master_surat_${suratId}`);
+        if (cached) {
+          try {
+            data = JSON.parse(cached);
+          } catch (e) {
+            // ignore
+          }
+        }
+      }
+
+      // Default fallback jika offline untuk surat 5 (atau surat lainnya)
+      if (!data && suratId === '5') {
+        data = {
+          id: 5,
+          kode: 'SKU',
+          title: 'Surat Keterangan Usaha',
+          description: 'Layanan penerbitan Surat Keterangan Usaha (SKU) resmi Gampong Jeulingke.',
+          field: {
+            nama: { text: 'Nama Lengkap', mandatory: true },
+            nik: { text: 'NIK', mandatory: true },
+            pekerjaan: { text: 'Pekerjaan', mandatory: true },
+            alamat: { text: 'Alamat Tempat Tinggal', mandatory: true }
+          },
+          full: {
+            nama_usaha: { text: 'Nama Usaha / Jenis Usaha', mandatory: true },
+            alamat_usaha: { text: 'Alamat Lokasi Usaha', mandatory: true },
+            keperluan: { text: 'Keperluan Pembuatan Surat', mandatory: true }
+          },
+          file: {
+            ktp: { text: 'Foto / Scan KTP Pemohon', mandatory: false },
+            kk: { text: 'Foto / Scan Kartu Keluarga', mandatory: false }
+          },
+          header: 'PEMERINTAH KOTA BANDA ACEH\nKECAMATAN SYIAH KUALA\nGAMPONG JEULINGKE',
+          keterangan: 'Surat Keterangan Usaha ini diterbitkan sebagai bukti kepemilikan dan legalitas operasional usaha warga gampong.'
+        };
+      }
+
+      if (!data) {
         setMasterSurat(null);
       } else {
         setMasterSurat(data);
@@ -100,12 +253,34 @@ export default function SuratKeteranganDynamicForm() {
         const todayStr = new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
         setTodayDate(todayStr);
         let fetchedKeuchik = '';
-        const pRes = await getAllPejabatAction();
-        if (pRes.success && pRes.data) {
-          const k = pRes.data.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
-          if (k) {
-            fetchedKeuchik = k.title;
-            setKeuchikName(k.title);
+        if (isAppOffline()) {
+          console.log('[Form Surat] Perangkat offline: membatalkan getAllPejabatAction');
+        } else {
+          try {
+            const pRes = await withTimeout(getAllPejabatAction(), 4000);
+            if (pRes.success && pRes.data) {
+              const k = pRes.data.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
+              if (k) {
+                fetchedKeuchik = k.title;
+                setKeuchikName(k.title);
+              }
+            }
+          } catch (pejabatErr) {
+            console.warn('Gagal/timeout fetch pejabat dari server (fallback lokal):', pejabatErr);
+          }
+        }
+
+        // Fallback Pejabat dari Dexie local_data_pejabat
+        if (!fetchedKeuchik && pejabatDb) {
+          try {
+            const cachedPejabat = await pejabatDb.local_data_pejabat.toArray();
+            const k = cachedPejabat.find((x: any) => x.slug?.toLowerCase() === 'keuchik');
+            if (k && k.title) {
+              fetchedKeuchik = k.title;
+              setKeuchikName(k.title);
+            }
+          } catch (pDbErr) {
+            console.warn('[Form Surat] Gagal membaca pejabatDb:', pDbErr);
           }
         }
 
@@ -126,59 +301,146 @@ export default function SuratKeteranganDynamicForm() {
         });
         setFileData(initFileData);
 
-        // Check for draft recovery
-        let hasRestoredDraft = false;
-        try {
-          const draftStr = localStorage.getItem('draft_data_penduduk');
-          if (draftStr) {
-            const draft = JSON.parse(draftStr);
-            if (draft.masterId === data.id && draft.payload) {
-              if (window.confirm('Ditemukan draf pengajuan yang belum terkirim. Apakah Anda ingin melanjutkan draf tersebut?')) {
-                const p = draft.payload;
-                setSearchNik(p.nik || '');
-                setFieldData(p.fieldData || {});
-                setFullData(p.fullData || {});
-                setFileData(p.fileData || {});
-                // Fetch penduduk data to populate the demographic UI
-                if (p.nik) {
-                  const pendRes = await getPendudukByNikAction(p.nik);
-                  if (pendRes.success && pendRes.data) {
-                    setPendudukData(pendRes.data);
-                  }
-                }
-                hasRestoredDraft = true;
-              } else {
-                // User rejected draft, clear it
-                localStorage.removeItem('draft_data_penduduk');
-                window.dispatchEvent(new Event('storage'));
-              }
-            }
+        // Ambil profil akun pengguna yang sedang login (dengan fallback sessionStorage / user_session saat offline)
+        let profile: any = null;
+        if (isAppOffline()) {
+          console.log('[Form Surat] Perangkat offline: membatalkan getCurrentProfileAction, meneruskan data local meta');
+        } else {
+          try {
+            const profRes = await withTimeout(getCurrentProfileAction(), 4000);
+            profile = profRes.success ? profRes.profile : null;
+          } catch (e) {
+            console.warn('Gagal/timeout fetch profil dari server (fallback lokal):', e);
           }
-        } catch (e) {
-          console.error("Gagal memulihkan draf:", e);
         }
 
-        // Auto-fill logic for logged-in Warga (only if no draft was restored)
-        if (!hasRestoredDraft) {
-          const profRes = await getCurrentProfileAction();
-          if (profRes.success && profRes.profile) {
-            const profile = profRes.profile;
-            setUserProfile(profile);
-            // Data profil sudah termuat
+        // Fallback jika server tidak merespons (mode offline)
+        if (!profile && typeof window !== 'undefined') {
+          try {
+            const cachedMeta = sessionStorage.getItem('user_profile_meta');
+            const localSession = localStorage.getItem('user_session');
+            const parsedSession = localSession ? JSON.parse(localSession) : {};
+            const parsedMeta = cachedMeta ? JSON.parse(cachedMeta) : {};
 
-            // jika operator atau memiliki nik
-            if (profile?.penduduk_id) {
-              const pendRes = await getPendudukByIdAction(profile.penduduk_id);
-              const penduduk = pendRes.success ? pendRes.data : null;
+            if (parsedMeta.role || parsedSession.role) {
+              profile = {
+                role: parsedMeta.role || parsedSession.role,
+                nik: parsedMeta.nik || parsedSession.nik || null,
+                isKadus: parsedMeta.isKadus || false,
+                kadusDusunIds: parsedMeta.kadusDusunIds || [],
+                id: parsedSession.userId || null,
+                userId: parsedSession.userId || null
+              };
+            }
+          } catch (storageErr) {
+            console.warn("Gagal membaca cache sesi:", storageErr);
+          }
+        }
 
-              if (penduduk && penduduk.nik) {
-                setSearchNik(penduduk.nik);
+        if (profile) {
+          setUserProfile(profile);
+        }
 
-                // Validate demographics before auto-filling
-                const isValid = applyAndValidatePenduduk(penduduk, data);
-
+        // Saat awal dibuka: cek apakah ada data di IndexedDB local_data_surat dengan id=0
+        let hasRestoredDraft = false;
+        try {
+          const draft = await suratService.getDraft(data.id);
+          if (draft) {
+            // Ambil NIK & pulihkan profil kependudukan dari data draf
+            const targetNik = draft.nik || '';
+            if (targetNik) {
+              setSearchNik(targetNik);
+              let pendData: any = null;
+              if (isAppOffline()) {
+                const cachedPend = typeof window !== 'undefined' 
+                  ? (sessionStorage.getItem(`penduduk_${targetNik}`) || localStorage.getItem(`penduduk_${targetNik}`)) 
+                  : null;
+                if (cachedPend) {
+                  try { pendData = JSON.parse(cachedPend); } catch { }
+                }
+              } else {
+                try {
+                  const pendRes = await withTimeout(getPendudukByNikAction(targetNik), 4000);
+                  if (pendRes.success && pendRes.data) {
+                    pendData = pendRes.data;
+                  }
+                } catch (e) {
+                  console.warn('Gagal/timeout memuat penduduk dari server saat memulihkan draf (fallback lokal):', e);
+                }
               }
-            } else if (profile.role !== 'operator') {
+              if (pendData) {
+                setPendudukData(pendData);
+              }
+            }
+
+            // Default form value diambil langsung dari data IndexedDB local_data_surat id=0
+            if (draft.fieldData) setFieldData(draft.fieldData);
+            if (draft.fullData) setFullData(draft.fullData);
+            if (draft.fileData) setFileData(draft.fileData);
+            if (draft.preservedData) {
+              setPreservedData((prev: any) => ({
+                ...prev,
+                ...draft.preservedData,
+                header: draft.preservedData.header !== undefined ? draft.preservedData.header : prev?.header,
+                keterangan: draft.preservedData.keterangan !== undefined ? draft.preservedData.keterangan : prev?.keterangan,
+                keuchik: draft.preservedData.keuchik !== undefined ? draft.preservedData.keuchik : prev?.keuchik,
+                nosurat: draft.nosurat || draft.preservedData.nosurat || prev?.nosurat,
+                today: draft.preservedData.today || prev?.today,
+              }));
+            }
+
+            hasRestoredDraft = true;
+          }
+        } catch (e) {
+          console.error("Gagal memulihkan draf dari IndexedDB:", e);
+        }
+
+        // Jika tidak ada data di IndexedDB id=0, gunakan default form value dari profil akun warga
+        if (!hasRestoredDraft && profile) {
+          if (profile?.penduduk_id) {
+            let penduduk: any = null;
+            if (isAppOffline()) {
+              console.log('[Form Surat] Perangkat offline: membatalkan getPendudukByIdAction');
+            } else {
+              try {
+                const pendRes = await withTimeout(getPendudukByIdAction(profile.penduduk_id), 4000);
+                penduduk = pendRes.success ? pendRes.data : null;
+              } catch (err) {
+                console.warn('Gagal/timeout memuat data penduduk dari server (fallback lokal):', err);
+              }
+            }
+
+            if (!penduduk && profile?.nik) {
+              const cached = typeof window !== 'undefined' ? localStorage.getItem(`penduduk_${profile.nik}`) : null;
+              if (cached) {
+                try { penduduk = JSON.parse(cached); } catch { }
+              }
+              if (!penduduk) {
+                penduduk = {
+                  id: profile.penduduk_id,
+                  nik: profile.nik,
+                  nama: profile.name || 'Warga Gampong',
+                  is_warga: 1,
+                  dusun: profile.dusun || 'Jeulingke'
+                };
+              }
+            }
+
+            if (penduduk && penduduk.nik) {
+              setSearchNik(penduduk.nik);
+              applyAndValidatePenduduk(penduduk, data);
+            }
+          } else if (profile.role !== 'operator') {
+            if (profile.nik) {
+              setSearchNik(profile.nik);
+              const offlineResident = {
+                nik: profile.nik,
+                nama: profile.name || 'Warga Gampong',
+                is_warga: 1,
+                dusun: 'Jeulingke'
+              };
+              applyAndValidatePenduduk(offlineResident, data);
+            } else {
               alert('data kependudukan anda tidak diketahui.');
               router.push('/layanan/surat');
               return;
@@ -189,12 +451,17 @@ export default function SuratKeteranganDynamicForm() {
     } catch (error) {
       console.error('Error fetching master surat:', error);
     } finally {
+      clearTimeout(safetyTimeout);
       setIsLoading(false);
     }
   };
 
   const handlePreviewTemplate = async () => {
     if (!masterSurat?.template) return;
+    if (isAppOffline()) {
+      alert('Mode Offline: Preview template surat daring memerlukan koneksi server.');
+      return;
+    }
     setIsPreviewLoading(true);
     try {
       // Collect all variables available for substitution
@@ -231,11 +498,59 @@ export default function SuratKeteranganDynamicForm() {
     setIsSearchingNik(true);
     setNikError('');
     try {
-      const res = await getPendudukByNikAction(searchNik);
-      const data = res.data;
-      const error = !res.success;
+      let data: any = null;
 
-      if (error || !data) {
+      // Jika offline: batalkan request download data penduduk ke server, teruskan dengan data local
+      if (isAppOffline()) {
+        console.log('[Form Surat] Perangkat offline: membatalkan getPendudukByNikAction, meneruskan data local');
+      } else {
+        try {
+          const res = await getPendudukByNikAction(searchNik);
+          if (res.success && res.data) {
+            data = res.data;
+            if (typeof window !== 'undefined') {
+              sessionStorage.setItem(`penduduk_${searchNik}`, JSON.stringify(res.data));
+            }
+          }
+        } catch (e) {
+          console.warn('Gagal memuat penduduk dari server saat mencari NIK (fallback lokal):', e);
+        }
+      }
+
+      // Fallback khusus operator saat offline jika NIK belum pernah di-cache
+      // admin bisa generate surat untuk nik selain yg di database
+      if (!data && userProfile?.role === 'operator') {
+        data = {
+          nik: searchNik,
+          nama: 'Warga Gampong',
+          gender: 1,
+          is_warga: 1,
+          dusun: userProfile?.kadusDusunIds?.[0] || null,
+          alamat: 'Gampong Jeulingke'
+        };
+      }
+
+      // Fallback ke sessionStorage / localStorage jika server gagal / offline
+      const cached = typeof window !== 'undefined'
+        ? (sessionStorage.getItem(`penduduk_${searchNik}`) || localStorage.getItem(`penduduk_${searchNik}`))
+        : null;
+      if (!data && typeof window !== 'undefined') {
+        if (cached) {
+          try { data = JSON.parse(cached); } catch { }
+        }
+      }
+
+      // Fallback toleran saat mode offline agar proses pengajuan surat tetap berjalan
+      if (!data && isAppOffline()) {
+        data = {
+          nik: searchNik,
+          nama: 'Warga Gampong (Mode Offline)',
+          is_warga: 1,
+          dusun: 'Jeulingke'
+        };
+      }
+
+      if (!data) {
         setNikError('Data NIK tidak ditemukan di database gampong.');
         setPendudukData(null);
         setFieldData({});
@@ -283,6 +598,21 @@ export default function SuratKeteranganDynamicForm() {
 
     setIsSubmitting(true);
 
+    const resetForm = () => {
+      setSearchNik('');
+      setPendudukData(null);
+      setFieldData({});
+      setFullData({});
+      const resetFiles: any = {};
+      if (masterSurat?.file) {
+        Object.keys(masterSurat.file).forEach(k => resetFiles[k] = null);
+      } else {
+        Object.keys(fileData).forEach(k => resetFiles[k] = null);
+      }
+      setFileData(resetFiles);
+      setPreservedData(null);
+    };
+
     // Call API Route
     try {
       const payload = {
@@ -291,60 +621,62 @@ export default function SuratKeteranganDynamicForm() {
         userId: null as string | null,
         fieldData,
         fullData,
-        fileData,
+        fileData, // Data URL Base64, proses simpan ke storage di server
         preservedData,
         dusun: pendudukData.dusun,
         nosurat: preservedData?.nosurat || ''
       };
 
-      // Simpan sementara ke local storage data penduduk sebelum panggilan jaringan apa pun
-      const draftData = {
-        payload: payload,
-        url: window.location.pathname,
-        masterId: masterSurat.id
-      };
-      localStorage.setItem('draft_data_penduduk', JSON.stringify(draftData));
-      // Dispatch event to trigger DraftNotification immediately if needed
-      window.dispatchEvent(new Event('storage'));
-
-      const { session } = await getSessionAction();
-      payload.userId = session?.user?.id || null;
-
-      const res = await submitSuratAction(payload);
-
-      if (!res.success) {
-        throw new Error(res.error || 'Gagal mengirim permohonan surat, data disimpan sementara di perangkat ini.');
-      } else {
-        // Jika berhasil, kosongkan kembali local storage
-        localStorage.removeItem('draft_data_penduduk');
+      // Jika offline: batalkan request upload ke server, teruskan dengan penyimpanan data local di IndexedDB
+      if (isAppOffline()) {
+        console.log('[Form Surat] Perangkat offline: membatalkan submitSuratAction ke server, meneruskan data local IndexedDB');
+        await suratService.submitSuratOffline({
+          ...payload,
+          masterSurat
+        });
+        resetForm();
+        setIsSubmitting(false);
+        setMessage('Permohonan berhasil disimpan secara offline (IndexedDB local_data_surat). Data akan otomatis disinkronkan ke server saat koneksi internet kembali pulih.');
+        alert('Mode Offline: Permohonan surat berhasil disimpan di IndexedDB lokal. Data akan dikirim otomatis ke server saat ada koneksi internet.');
+        return;
       }
 
-      // Legacy fallback storage event if needed by other parts of the app
-      window.dispatchEvent(new Event('storage'));
+      // Eksekusi "suratService:new auto save":
+      // Data form value awalnya disimpan ke indexdb local_data_surat dengan id=0, lalu diupload ke server,
+      // jika upload berhasil maka indexdb local_data_surat dengan data id=0 dihapus, download data item tersebut dari server
+      // dan simpan ke indexdb local_data_surat dengan id = id data tersebut di server, terakhir form value direset menjadi null
+      try {
+        const res = await suratService.newAutoSave(
+          payload,
+          async (p) => {
+            const { session } = await getSessionAction();
+            p.userId = session?.user?.id || null;
+            return await submitSuratAction(p);
+          },
+          resetForm
+        );
 
+        if (!res.success) {
+          throw new Error(res.error || 'Gagal mengirim permohonan surat ke server.');
+        }
 
-      setTimeout(() => {
         setIsSubmitting(false);
         setMessage('Permohonan Anda berhasil dikirim! Silakan pantau status permohonan melalui menu "Cek Status".');
-
-        // Reset form
-        setSearchNik('');
-        setPendudukData(null);
-        setFieldData({});
-        setFullData({});
-        const resetFiles: any = {};
-        Object.keys(fileData).forEach(k => resetFiles[k] = null);
-        setFileData(resetFiles);
-      }, 1500);
-
+      } catch (submitErr: any) {
+        // Mode Offline: Eksekusi submitSuratOffline melalui Offline Mutation Engine!
+        console.warn('Mode offline terdeteksi saat submit permohonan surat:', submitErr);
+        await suratService.submitSuratOffline({
+          ...payload,
+          masterSurat
+        });
+        resetForm();
+        setIsSubmitting(false);
+        setMessage('Permohonan berhasil disimpan secara offline (IndexedDB local_data_surat). Data akan otomatis disinkronkan ke server saat koneksi internet kembali pulih.');
+        alert('Mode Offline: Permohonan surat berhasil disimpan di IndexedDB lokal. Data akan dikirim otomatis ke server saat ada koneksi internet.');
+      }
     } catch (err: any) {
       console.error(err);
-      const errorMessage = err.message || '';
-      if (errorMessage.toLowerCase().includes('networkerror') || errorMessage.toLowerCase().includes('failed to fetch')) {
-        alert('Koneksi terputus. Data permohonan Anda telah disimpan sementara sebagai draf di perangkat ini.');
-      } else {
-        alert(errorMessage || 'Terjadi kesalahan sistem.');
-      }
+      alert(err.message || 'Terjadi kesalahan sistem.');
       setIsSubmitting(false);
     }
   };
@@ -377,6 +709,22 @@ export default function SuratKeteranganDynamicForm() {
 
   return (
     <main className="min-h-screen bg-gray-50 pb-20">
+      {/* Notifikasi Draf Otomatis Berhasil */}
+      {autoSaveNotification && (
+        <div className="fixed bottom-6 left-6 z-50 animate-in slide-in-from-bottom-3 fade-in duration-300 pointer-events-none">
+          <div className="bg-white/95 backdrop-blur border border-teal-200 text-teal-850 shadow-xl rounded-xl px-4 py-3 flex items-center gap-3 text-sm font-semibold">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-teal-500"></span>
+            </span>
+            <div className="flex items-center gap-2">
+              <CheckCircle size={16} className="text-teal-600 shrink-0" />
+              <span>{autoSaveNotification}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header Navigation */}
       <nav className="w-full border-b border-gray-200 bg-white px-6 py-4 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-6xl">
@@ -433,7 +781,7 @@ export default function SuratKeteranganDynamicForm() {
                           value={searchNik}
                           onChange={(e) => setSearchNik(e.target.value.replace(/\D/g, ''))}
                           placeholder="Masukkan 16 digit NIK Anda..."
-                          className={`w-full rounded-lg border border-gray-300 pl-10 pr-4 py-3 focus:border-[#0f766e] focus:outline-none focus:ring-1 focus:ring-[#0f766e] transition-all ${!!pendudukData || userProfile?.role !== 'operator' ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
+                          className={`w-full rounded-lg border border-gray-300 pl-11 pr-4 py-3 focus:border-[#0f766e] focus:outline-none focus:ring-1 focus:ring-[#0f766e] transition-all ${!!pendudukData || userProfile?.role !== 'operator' ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
                           readOnly={userProfile?.role !== 'operator'}
                         />
                       </div>
@@ -650,8 +998,8 @@ export default function SuratKeteranganDynamicForm() {
                               }}
                               placeholder={key === 'nosurat' ? '[Otomatis/Menunggu Verifikasi]' : ''}
                               className={`w-full rounded-lg border px-4 py-2.5 focus:outline-none transition-all ${key === 'header'
-                                  ? 'border-gray-300 bg-white text-gray-900 focus:border-[#0f766e] focus:ring-1 focus:ring-[#0f766e]'
-                                  : 'border-gray-200 bg-gray-100 text-gray-600 cursor-not-allowed'
+                                ? 'border-gray-300 bg-white text-gray-900 focus:border-[#0f766e] focus:ring-1 focus:ring-[#0f766e]'
+                                : 'border-gray-200 bg-gray-100 text-gray-600 cursor-not-allowed'
                                 }`}
                             />
                           )}

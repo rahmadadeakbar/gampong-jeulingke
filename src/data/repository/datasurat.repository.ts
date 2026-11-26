@@ -1,8 +1,7 @@
-import { createServerClient } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export class DataSuratRepository {
   static async getAllDataSurat() {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_data_surat')
       .select(`
@@ -41,7 +40,6 @@ export class DataSuratRepository {
   }
 
   static async getDataSuratById(id: string | number) {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_data_surat')
       .select('*')
@@ -53,7 +51,6 @@ export class DataSuratRepository {
   }
 
   static async insertDataSurat(payload: any) {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_data_surat')
       .insert(payload)
@@ -65,7 +62,6 @@ export class DataSuratRepository {
   }
 
   static async updateDataSurat(id: string | number, payload: any) {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_data_surat')
       .update(payload)

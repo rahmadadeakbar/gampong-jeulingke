@@ -4,13 +4,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Camera } from 'lucide-react';
 import { getSliderImagesAction } from '@/actions/slider.action';
 
-interface Slide {
-  image: string;
-  title: string;
-  category: string;
-  source: 'galeri' | 'berita';
-  created_at: string;
-}
+import { sliderDb, LocalSliderImage } from '@/lib/sliderDb';
+
+type Slide = LocalSliderImage;
 
 const FALLBACK_SLIDES: Slide[] = [
   {
@@ -28,15 +24,64 @@ export default function SliderGambar() {
   const [loaded, setLoaded] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
+    let isMounted = true;
+
+    // 1. Load data slider image dari IndexedDB local_slider_image melalui Dexie.js
+    if (sliderDb) {
+      sliderDb.local_slider_image
+        .toArray()
+        .then((cached) => {
+          if (isMounted && cached && cached.length > 0) {
+            setSlides(cached);
+          }
+        })
+        .catch((err) => {
+          console.warn('[SliderGambar] Gagal memuat cache slider dari Dexie:', err);
+        });
+    }
+
+    // 2. Timeout Race: jika dalam 4 detik server belum selesai merespons, gunakan data cache Dexie / FALLBACK_SLIDES
+    const timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('[SliderGambar] Timeout 4s terlampaui: server lambat, beralih ke data offline/fallback');
+        setSlides((prev) => prev || FALLBACK_SLIDES);
+      }
+    }, 4000);
+
+    // 3. Load data dari server secara asinkron -> simpan kembali ke IndexedDB local_slider_image melalui Dexie.js -> timpa ke tampilan slider image
     getSliderImagesAction(8)
-      .then(res => {
+      .then(async (res) => {
+        if (!isMounted) return;
         if (res.success && res.data && res.data.length > 0) {
+          if (sliderDb) {
+            const db = sliderDb;
+            try {
+              await db.transaction('rw', db.local_slider_image, async () => {
+                await db.local_slider_image.clear();
+                await db.local_slider_image.bulkAdd(res.data);
+              });
+            } catch (err) {
+              console.warn('[SliderGambar] Gagal menyimpan cache slider ke Dexie:', err);
+            }
+          }
           setSlides(res.data);
         } else {
-          setSlides(FALLBACK_SLIDES);
+          setSlides((prev) => prev || FALLBACK_SLIDES);
         }
       })
-      .catch(() => setSlides(FALLBACK_SLIDES));
+      .catch(() => {
+        if (isMounted) {
+          setSlides((prev) => prev || FALLBACK_SLIDES);
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+      });
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   const next = useCallback(() => {

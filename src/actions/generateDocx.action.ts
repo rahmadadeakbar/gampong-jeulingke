@@ -3,14 +3,25 @@
 import { convert_surat_raw } from '@/lib/suratGenerator';
 import { StorageService } from '@/data/services/storage.service';
 
-export async function generateDocxAction(templateUrl: string, data: any, previewId?: string) {
+export async function generateDocxAction(
+  templateUrl: string, 
+  data: any, 
+  previewId?: string,
+  options?: { includeSignature?: boolean } | boolean
+) {
   try {
     if (!templateUrl || !data) {
       throw new Error('templateUrl and data are required');
     }
 
-    // Generate buffer replacing all placeholder text with data
-    const buf = await convert_surat_raw(templateUrl, data);
+    const shouldIncludeSignature = typeof options === 'boolean'
+      ? options
+      : options?.includeSignature ?? (data?.includeSignature === true);
+
+    // Generate buffer replacing all placeholder text with data (including signature if requested)
+    const buf = await convert_surat_raw(templateUrl, data, {
+      includeSignature: shouldIncludeSignature,
+    });
 
     const bucketName = 'jlke_surat_previews';
     const fileName = previewId ? `preview_${previewId}.docx` : 'surattemplate.docx';

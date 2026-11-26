@@ -4,20 +4,19 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FileEdit } from 'lucide-react';
+import { suratService } from '@/lib/suratService';
 
 export default function DraftNotification() {
   const [draftUrl, setDraftUrl] = useState<string | null>(null);
   const pathname = usePathname();
 
-  const checkDraft = () => {
+  const checkDraft = async () => {
     try {
-      const dataStr = localStorage.getItem('draft_data_penduduk');
-      if (dataStr) {
-        const data = JSON.parse(dataStr);
-        if (data && data.url) {
-          setDraftUrl(data.url);
-          return;
-        }
+      const draft = await suratService.getDraft();
+      if (draft && draft.master_id) {
+        const url = draft.url || `/layanan/surat-keterangan/${draft.master_id}`;
+        setDraftUrl(url);
+        return;
       }
       setDraftUrl(null);
     } catch (e) {
@@ -28,12 +27,14 @@ export default function DraftNotification() {
   useEffect(() => {
     checkDraft();
 
-    // Listen to storage changes
+    // Listen to storage and custom draft changes
     const handleStorage = () => checkDraft();
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('draft_updated', handleStorage);
 
     return () => {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('draft_updated', handleStorage);
     };
   }, [pathname]);
 
@@ -60,10 +61,9 @@ export default function DraftNotification() {
               Lanjutkan
             </Link>
             <button 
-              onClick={() => {
+              onClick={async () => {
                 if(confirm('Apakah Anda yakin ingin menghapus draf ini?')) {
-                  localStorage.removeItem('draft_data_penduduk');
-                  window.dispatchEvent(new Event('storage'));
+                  await suratService.deleteDraft();
                   setDraftUrl(null);
                 }
               }}

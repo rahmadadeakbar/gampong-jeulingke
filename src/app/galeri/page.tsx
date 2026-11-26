@@ -6,20 +6,47 @@ import { ChevronRight, ImageIcon, Loader2 } from 'lucide-react';
 import PublicHeader from '@/components/PublicHeader';
 import PublicFooter from '@/components/PublicFooter';
 import { getActiveGalleriesAction } from '@/actions/galeri.action';
+import { sliderDb } from '@/lib/sliderDb';
+import { qualityDb } from '@/lib/qualityDb';
 
 export default function GaleriPage() {
   const [galleries, setGalleries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // 1. Muat dari IndexedDB local_slider_image atau local_stat_quality via Dexie.js (0ms)
+    if (sliderDb) {
+      sliderDb.local_slider_image
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setGalleries(cached.map((item) => ({
+              id: item.id,
+              title: item.title,
+              caption: item.title,
+              image_url: item.image,
+              category: item.category
+            })));
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+    }
+
     const fetchData = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setLoading(false);
+        return;
+      }
       try {
         const res = await getActiveGalleriesAction();
         
         if (!res.success) throw new Error(res.error);
-        setGalleries(res.data || []);
+        if (res.data && res.data.length > 0) {
+          setGalleries(res.data);
+        }
       } catch (err: any) {
-        console.error("Gagal memuat galeri:", err.message);
+        console.warn("Gagal memuat galeri dari server (tetap gunakan cache lokal):", err.message);
       } finally {
         setLoading(false);
       }

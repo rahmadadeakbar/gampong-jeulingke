@@ -10,12 +10,20 @@ import { KeuanganData, defaultKeuanganData } from '@/data/mock/keuangan';
 import PublicHeader from '@/components/PublicHeader';
 import PublicFooter from '@/components/PublicFooter';
 import SliderGambar from '@/components/home/SliderGambar';
+import BannerSlider from '@/components/home/BannerSlider';
 import StatistikDesa from '@/components/home/StatistikDesa';
 import RealisasiKeuanganDesa from '@/components/home/RealisasiKeuanganDesa';
+import AgendaBeranda from '@/components/home/AgendaBeranda';
 import AsetFasilitas from '@/components/home/AsetFasilitas';
 import { getHighQualityAssetsAction } from '@/actions/aset.action';
+import { qualityDb } from '@/lib/qualityDb';
+import { pejabatDb } from '@/lib/pejabatDb';
+import { systemDb } from '@/lib/systemDb';
+import { layananDb } from '@/lib/layananDb';
+import { beritaDb } from '@/lib/beritaDb';
 import { getSystemConfigAction } from '@/actions/system.action';
 import StrukturPejabat from '@/components/home/StrukturPejabat';
+import { stripHtml, formatDateIndonesian } from '@/lib/formatters';
 
 export default function HomePage() {
   const [keuangan, setKeuangan] = useState<KeuanganData>(defaultKeuanganData);
@@ -26,37 +34,197 @@ export default function HomePage() {
   const [pejabatData, setPejabatData] = useState<any[]>([]);
 
   useEffect(() => {
-    // Fetch System Data
-    getSystemConfigAction()
-      .then(res => {
-        if (res.success && res.data) setSystemData(res.data);
+    // Helper: Timeout Race 4 detik (perlakukan sebagai offline jika server lambat > 4s)
+    const timeoutPromise = <T,>(promise: Promise<T>, ms: number = 4000): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT_4S')), ms))
+      ]);
+
+    // 1. Load data dari indexdb local_data_system melalui dexie.js lalu gunakan data tersebut untuk baris 32
+    if (systemDb) {
+      systemDb.local_data_system
+        .get('system_config')
+        .then((cached) => {
+          if (cached && cached.data) {
+            setSystemData(cached.data);
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Gagal memuat cache system dari Dexie:', err);
+        });
+    }
+
+    // 2. Load data dari server (getSystemConfigAction) secara async -> simpan ke indexdb local_data_system -> timpa kembali data
+    timeoutPromise(getSystemConfigAction(), 4000)
+      .then(async (res) => {
+        if (res.success && res.data) {
+          if (systemDb) {
+            try {
+              await systemDb.local_data_system.put({
+                id: 'system_config',
+                data: res.data,
+                updated_at: new Date().toISOString(),
+              });
+            } catch (err) {
+              console.warn('[HomePage] Gagal menyimpan cache system ke Dexie:', err);
+            }
+          }
+          setSystemData(res.data);
+        }
       })
-      .catch(err => console.error("Error fetching system info:", err));
+      .catch((err) => {
+        console.warn('[HomePage] Timeout/Gagal fetch system info (tetap menggunakan cache Dexie):', err);
+      });
 
-    // Fetch Layanan Data
+    // 1. Load data dari indexdb local_data_layanan melalui dexie.js lalu gunakan data tersebut untuk baris 69
+    if (layananDb) {
+      layananDb.local_data_layanan
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setLayananData(cached.slice(0, 3));
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Gagal memuat cache layanan dari Dexie:', err);
+        });
+    }
+
+    // 2. Load data dari server (getAllLayananAction) secara async -> simpan ke indexdb local_data_layanan -> timpa kembali data
     import('@/actions/layanan.action').then(({ getAllLayananAction }) => {
-      getAllLayananAction().then(res => {
-        if (res.success && res.data) setLayananData(res.data.slice(0, 3));
-      });
+      timeoutPromise(getAllLayananAction(), 4000)
+        .then(async (res) => {
+          if (res.success && res.data) {
+            if (layananDb && res.data.length > 0) {
+              const db = layananDb;
+              try {
+                await db.transaction('rw', db.local_data_layanan, async () => {
+                  await db.local_data_layanan.clear();
+                  await db.local_data_layanan.bulkAdd(res.data);
+                });
+              } catch (err) {
+                console.warn('[HomePage] Gagal menyimpan cache layanan ke Dexie:', err);
+              }
+            }
+            setLayananData(res.data.slice(0, 3));
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Timeout/Gagal fetch layanan (tetap menggunakan cache Dexie):', err);
+        });
     });
 
-    // Fetch Berita Data
+    // 1. Load data dari indexdb local_data_berita melalui dexie.js lalu gunakan data tersebut untuk baris 108
+    if (beritaDb) {
+      beritaDb.local_data_berita
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setBeritaData(cached.slice(0, 3));
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Gagal memuat cache berita dari Dexie:', err);
+        });
+    }
+
+    // 2. Load data dari server (getAllBeritaAction) secara async -> simpan ke indexdb local_data_berita -> timpa kembali data
     import('@/actions/berita.action').then(({ getAllBeritaAction }) => {
-      getAllBeritaAction().then(res => {
-        if (res.success && res.data) setBeritaData(res.data.slice(0, 3));
+      timeoutPromise(getAllBeritaAction(), 4000)
+        .then(async (res) => {
+          if (res.success && res.data) {
+            if (beritaDb && res.data.length > 0) {
+              const db = beritaDb;
+              try {
+                await db.transaction('rw', db.local_data_berita, async () => {
+                  await db.local_data_berita.clear();
+                  await db.local_data_berita.bulkAdd(res.data);
+                });
+              } catch (err) {
+                console.warn('[HomePage] Gagal menyimpan cache berita ke Dexie:', err);
+              }
+            }
+            setBeritaData(res.data.slice(0, 3));
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Timeout/Gagal fetch berita (tetap menggunakan cache Dexie):', err);
+        });
+    });
+
+    // 1. Load data dari indexdb local_stat_quality melalui dexie.js lalu gunakan data tersebut untuk baris 51
+    if (qualityDb) {
+      qualityDb.local_stat_quality
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setAssetsData(cached);
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Gagal memuat cache assets quality dari Dexie:', err);
+        });
+    }
+
+    // 2. Load data dari server (getHighQualityAssetsAction) secara async -> simpan ke indexdb local_stat_quality -> timpa kembali data
+    timeoutPromise(getHighQualityAssetsAction(), 4000)
+      .then(async (res) => {
+        if (res.success && res.data) {
+          if (qualityDb && res.data.length > 0) {
+            const db = qualityDb;
+            try {
+              await db.transaction('rw', db.local_stat_quality, async () => {
+                await db.local_stat_quality.clear();
+                await db.local_stat_quality.bulkAdd(res.data);
+              });
+            } catch (err) {
+              console.warn('[HomePage] Gagal menyimpan cache assets quality ke Dexie:', err);
+            }
+          }
+          setAssetsData(res.data);
+        }
+      })
+      .catch((err) => {
+        console.warn('[HomePage] Timeout/Gagal fetch assets (tetap menggunakan cache Dexie):', err);
       });
-    });
 
-    // Fetch Assets Data (Quality > 90 and Active)
-    getHighQualityAssetsAction().then(res => {
-      if (res.success && res.data) setAssetsData(res.data);
-    });
+    // 1. Load data dari indexdb local_data_pejabat melalui dexie.js lalu gunakan data tersebut untuk baris 88
+    if (pejabatDb) {
+      pejabatDb.local_data_pejabat
+        .toArray()
+        .then((cached) => {
+          if (cached && cached.length > 0) {
+            setPejabatData(cached);
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Gagal memuat cache pejabat dari Dexie:', err);
+        });
+    }
 
-    // Fetch Pejabat Data
+    // 2. Load data dari server (getAllPejabatAction) secara async -> simpan ke indexdb local_data_pejabat -> timpa kembali data
     import('@/actions/pejabat.action').then(({ getAllPejabatAction }) => {
-      getAllPejabatAction().then(res => {
-        if (res.success && res.data) setPejabatData(res.data);
-      });
+      timeoutPromise(getAllPejabatAction(), 4000)
+        .then(async (res) => {
+          if (res.success && res.data) {
+            if (pejabatDb && res.data.length > 0) {
+              const db = pejabatDb;
+              try {
+                await db.transaction('rw', db.local_data_pejabat, async () => {
+                  await db.local_data_pejabat.clear();
+                  await db.local_data_pejabat.bulkAdd(res.data);
+                });
+              } catch (err) {
+                console.warn('[HomePage] Gagal menyimpan cache pejabat ke Dexie:', err);
+              }
+            }
+            setPejabatData(res.data);
+          }
+        })
+        .catch((err) => {
+          console.warn('[HomePage] Timeout/Gagal fetch pejabat (tetap menggunakan cache Dexie):', err);
+        });
     });
 
     const loadData = () => {
@@ -125,6 +293,9 @@ export default function HomePage() {
   return (
     <main className="w-full bg-white text-foreground">
       <PublicHeader />
+
+      {/* Banner Slider - Slide gambar khusus di atas ucapan selamat datang */}
+      <BannerSlider initialPejabat={pejabatData} />
 
       {/* Hero Section */}
       <section className="relative w-full overflow-hidden bg-gradient-to-br from-[#0f766e] via-[#1a8e88] to-[#084d48] px-6 py-12 sm:px-8 sm:py-20 lg:px-12 lg:py-24">
@@ -291,6 +462,9 @@ export default function HomePage() {
 
       <RealisasiKeuanganDesa />
 
+      {/* Agenda & Kegiatan Terkini (Hanya yang berstatus published di Beranda) */}
+      <AgendaBeranda />
+
       {/* Berita Terbaru */}
       <section className="w-full bg-gray-50 px-6 py-16 sm:px-8 sm:py-24 lg:px-12 border-t border-gray-200">
         <div className="mx-auto max-w-6xl">
@@ -324,7 +498,7 @@ export default function HomePage() {
                 </div>
                 <div className="p-6">
                   <div className="mb-3 text-xs font-medium text-gray-500">
-                    {new Date(item.created_at).toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' })} • {item.author || 'Admin'}
+                    {formatDateIndonesian(item.created_at)} • {item.author || 'Admin'}
                   </div>
                   <h3 className="mb-3 text-xl font-bold leading-tight text-gray-900 group-hover:text-[#0f766e] line-clamp-2">
                     <Link href={`/berita/${item.slug || item.id}`}>
@@ -332,7 +506,7 @@ export default function HomePage() {
                     </Link>
                   </h3>
                   <p className="text-sm text-gray-600 line-clamp-3">
-                    {item.excerpt || (item.description || item.content || '')?.replace(/<[^>]+>/g, '').substring(0, 150) + '...'}
+                    {item.excerpt || (stripHtml(item.description || item.content) || '').substring(0, 150) + '...'}
                   </p>
                   <Link href={`/berita/${item.slug || item.id}`} className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#0f766e] hover:text-[#084d48]">
                     Baca Selengkapnya

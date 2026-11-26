@@ -1,9 +1,10 @@
 import { 
-  BarChart, Globe, ClipboardList, Briefcase, 
-  Map, Users, UserMinus, Activity, 
+  Globe, ClipboardList, 
+  Map, Users, Activity, 
   UserCircle, Calendar, Newspaper, Box, Image as ImageIcon,
   Shield, DollarSign, FileText, 
-  FilePlus, Layers, MapPin, Search, PlusCircle, CheckCircle, Clock
+  FilePlus, Layers, MapPin, Search, CheckCircle,
+  PenTool, Inbox, Database
 } from 'lucide-react';
 import React from 'react';
 
@@ -27,10 +28,9 @@ export const operatorMenus: MenuGroup[] = [
   {
     title: "Umum",
     items: [
-      { label: "Statistik Desa", href: "/operator/statistik-desa", icon: BarChart },
       { label: "Website Profil", href: "/operator/profil-desa", icon: Globe },
       { label: "Pelayanan Desa", href: "/operator/layanan", icon: ClipboardList },
-      { label: "Administrasi Desa", href: null, icon: Briefcase },
+      { label: "Offline", href: "/operator/offline", icon: Database },
     ],
   },
   {
@@ -38,8 +38,6 @@ export const operatorMenus: MenuGroup[] = [
     items: [
       { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
       { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
-      { label: "Mutasi Penduduk", href: null, icon: UserMinus },
-      { label: "Statistik Demografi", href: null, icon: Activity },
     ],
   },
   {
@@ -66,6 +64,7 @@ export const operatorMenus: MenuGroup[] = [
       { label: "Buat Surat Baru", href: "/layanan/surat", icon: FilePlus },
       { label: "Master Surat", href: "/operator/buat-surat/master-surat", icon: Layers },
       { label: "Tracking Surat", href: "/layanan/surat-keterangan/status", icon: Search },
+      { label: "Surat Offline", href: "/layanan/surat-offline", icon: Inbox },
     ],
   },
   {
@@ -80,73 +79,10 @@ export const operatorMenus: MenuGroup[] = [
 
 export const kepalaDesaMenus: MenuGroup[] = [
   {
-    title: "Penduduk",
+    title: "Persetujuan Surat",
     items: [
-      { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
-      { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
-    ],
-  },
-  {
-    title: "Monitoring",
-    items: [
+      { label: "Tanda Tangan Surat", href: "/tandatangan", icon: PenTool },
       { label: "Verifikasi Surat", href: "/monitoring/surat-keterangan", icon: CheckCircle },
-      { label: "Layanan Surat", href: "/layanan/surat", icon: FileText },
-    ],
-  },
-  {
-    title: "Kelembagaan",
-    items: [
-      { label: "Perangkat Desa", href: "/profil-desa", icon: UserCircle },
-      { label: "Agenda Desa", href: "/agenda", icon: Calendar },
-      { label: "Berita & Pengumuman", href: "/berita", icon: Newspaper },
-    ],
-  },
-];
-
-export const sekretarisDesaMenus: MenuGroup[] = [
-  {
-    title: "Penduduk",
-    items: [
-      { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
-      { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
-    ],
-  },
-  {
-    title: "Monitoring",
-    items: [
-      { label: "Verifikasi Surat", href: "/monitoring/surat-keterangan", icon: CheckCircle },
-    ],
-  },
-  {
-    title: "Kelembagaan",
-    items: [
-      { label: "Perangkat Desa", href: "/profil-desa", icon: UserCircle },
-      { label: "Agenda Desa", href: "/agenda", icon: Calendar },
-      { label: "Berita & Pengumuman", href: "/berita", icon: Newspaper },
-    ],
-  },
-];
-
-export const kaurKeuanganMenus: MenuGroup[] = [
-  {
-    title: "Keuangan",
-    items: [
-      { label: "Laporan Keuangan", href: "/operator/manajemen/laporan-keuangan", icon: DollarSign },
-    ],
-  },
-  {
-    title: "Kelembagaan",
-    items: [
-      { label: "Perangkat Desa", href: "/profil-desa", icon: UserCircle },
-      { label: "Agenda Desa", href: "/agenda", icon: Calendar },
-    ],
-  },
-];
-
-export const petugasLayananMenus: MenuGroup[] = [
-  {
-    title: "Layanan",
-    items: [
       { label: "Layanan Surat", href: "/layanan/surat", icon: FileText },
       { label: "Tracking Surat", href: "/layanan/surat-keterangan/status", icon: Search },
     ],
@@ -154,7 +90,109 @@ export const petugasLayananMenus: MenuGroup[] = [
   {
     title: "Penduduk",
     items: [
+      { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
       { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
+    ],
+  },
+  {
+    title: "Kelembagaan & Transparansi",
+    items: [
+      { label: "Laporan Keuangan", href: "/operator/manajemen/laporan-keuangan", icon: DollarSign },
+      { label: "Perangkat Desa", href: "/operator/pejabat", icon: UserCircle },
+      { label: "Agenda Desa", href: "/operator/kelembagaan/agenda-desa", icon: Calendar },
+      { label: "Berita & Pengumuman", href: "/operator/berita", icon: Newspaper },
+      { label: "Kelola Aset", href: "/operator/aset", icon: Box },
+    ],
+  },
+];
+
+export const sekretarisDesaMenus: MenuGroup[] = [
+  {
+    title: "Administrasi Surat",
+    items: [
+      { label: "Verifikasi Surat", href: "/monitoring/surat-keterangan", icon: CheckCircle },
+      { label: "Layanan Surat", href: "/layanan/surat", icon: FileText },
+      { label: "Master Surat", href: "/operator/buat-surat/master-surat", icon: Layers },
+      { label: "Tracking Surat", href: "/layanan/surat-keterangan/status", icon: Search },
+      { label: "Surat Offline", href: "/layanan/surat-offline", icon: Inbox },
+    ],
+  },
+  {
+    title: "Penduduk",
+    items: [
+      { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
+      { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
+    ],
+  },
+  {
+    title: "Kelembagaan & Arsip",
+    items: [
+      { label: "Perangkat Desa", href: "/operator/pejabat", icon: UserCircle },
+      { label: "Agenda Desa", href: "/operator/kelembagaan/agenda-desa", icon: Calendar },
+      { label: "Berita & Pengumuman", href: "/operator/berita", icon: Newspaper },
+      { label: "Kelola Aset", href: "/operator/aset", icon: Box },
+    ],
+  },
+];
+
+export const kaurKeuanganMenus: MenuGroup[] = [
+  {
+    title: "Keuangan Desa",
+    items: [
+      { label: "Dashboard Keuangan", href: "/kaur-keuangan", icon: DollarSign },
+      { label: "Laporan & Dokumen APBG", href: "/kaur-keuangan?tab=upload", icon: FileText },
+      { label: "Input Anggaran APBG", href: "/kaur-keuangan?tab=budget", icon: ClipboardList },
+    ],
+  },
+  {
+    title: "Informasi & Publikasi",
+    items: [
+      { label: "Perangkat Desa", href: "/profil-desa", icon: UserCircle },
+      { label: "Agenda Kegiatan", href: "/agenda", icon: Calendar },
+      { label: "Berita & Pengumuman", href: "/berita", icon: Newspaper },
+      { label: "Galeri Foto", href: "/galeri", icon: ImageIcon },
+    ],
+  },
+];
+
+export const petugasLayananMenus: MenuGroup[] = [
+  {
+    title: "Pelayanan Surat",
+    items: [
+      { label: "Permohonan Masuk", href: "/petugas-layanan", icon: Inbox },
+      { label: "Buat Surat Baru", href: "/layanan/surat", icon: FilePlus },
+      { label: "Tracking Surat", href: "/layanan/surat-keterangan/status", icon: Search },
+      { label: "Surat Offline", href: "/layanan/surat-offline", icon: ClipboardList },
+      { label: "Master Surat", href: "/operator/buat-surat/master-surat", icon: Layers },
+    ],
+  },
+  {
+    title: "Penduduk",
+    items: [
+      { label: "Data Penduduk", href: "/operator/data-penduduk", icon: Users },
+      { label: "Data Dusun", href: "/operator/data-dusun", icon: Map },
+    ],
+  },
+];
+
+export const wargaMenus: MenuGroup[] = [
+  {
+    title: "Layanan Persuratan",
+    items: [
+      { label: "Permohonan Saya", href: "/warga", icon: ClipboardList },
+      { label: "Ajukan Surat Baru", href: "/layanan/surat", icon: FilePlus },
+      { label: "Status Permohonan", href: "/layanan/surat-keterangan/status", icon: Search },
+      { label: "Katalog Pelayanan", href: "/layanan", icon: FileText },
+    ],
+  },
+  {
+    title: "Informasi Desa",
+    items: [
+      { label: "Profil Desa", href: "/profil-desa", icon: Globe },
+      { label: "Agenda & Kegiatan", href: "/agenda", icon: Calendar },
+      { label: "Berita & Pengumuman", href: "/berita", icon: Newspaper },
+      { label: "Galeri Foto", href: "/galeri", icon: ImageIcon },
+      { label: "Kontak & Pengaduan", href: "/kontak", icon: UserCircle },
     ],
   },
 ];
@@ -179,6 +217,8 @@ export function getMenusByRole(role: string): MenuGroup[] {
       return kaurKeuanganMenus;
     case 'petugas-layanan':
       return petugasLayananMenus;
+    case 'warga':
+      return wargaMenus;
     default:
       return [];
   }

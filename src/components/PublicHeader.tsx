@@ -8,6 +8,7 @@ import { LogIn, User, LogOut, LayoutDashboard, ChevronDown, Menu, X } from 'luci
 import { navigation, desaInfo } from '@/data/mock/beranda';
 import { getSessionAction, logoutAction } from '@/actions/auth.action';
 import { getSystemConfigAction } from '@/actions/system.action';
+import { systemDb } from '@/lib/systemDb';
 
 interface UserSession {
   email: string;
@@ -24,33 +25,70 @@ export default function PublicHeader() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getSystemConfigAction()
-      .then(res => {
-        if (res.success && res.data) {
-          setSystemData(res.data);
-        }
-      })
-      .catch(err => console.error(err));
+    if (systemDb) {
+      systemDb.local_data_system
+        .get('system_config')
+        .then((cached) => {
+          if (cached && cached.data) {
+            setSystemData(cached.data);
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      getSystemConfigAction()
+        .then(res => {
+          if (res.success && res.data) {
+            setSystemData(res.data);
+            if (systemDb) {
+              systemDb.local_data_system.put({
+                id: 'system_config',
+                data: res.data,
+                updated_at: new Date().toISOString()
+              }).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
 
   // Check auth state
   useEffect(() => {
     const checkSession = async () => {
-      try {
-        const res = await getSessionAction();
-        if (res.success && res.session?.user) {
-          const localData = localStorage.getItem('user_session');
-          const parsed = localData ? JSON.parse(localData) : {};
-          setUserSession({
-            email: res.session.user.email || '',
-            role: parsed.role || 'warga',
-            name: res.session.user.user_metadata?.name || parsed.email || res.session.user.email || '',
-          });
-        } else {
-          setUserSession(null);
+      // 1. Coba baca dari localStorage terlebih dahulu (tahan offline 0ms)
+      const localData = typeof window !== 'undefined' ? localStorage.getItem('user_session') : null;
+      if (localData) {
+        try {
+          const parsed = JSON.parse(localData);
+          if (parsed && (parsed.email || parsed.role)) {
+            setUserSession({
+              email: parsed.email || '',
+              role: parsed.role || 'warga',
+              name: parsed.name || parsed.email || 'Pengguna',
+            });
+          }
+        } catch { }
+      }
+
+      // 2. Jika online, verifikasi dengan Supabase
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        try {
+          const res = await getSessionAction();
+          if (res.success && res.session?.user) {
+            const parsed = localData ? JSON.parse(localData) : {};
+            setUserSession({
+              email: res.session.user.email || '',
+              role: parsed.role || 'warga',
+              name: res.session.user.user_metadata?.name || parsed.name || parsed.email || res.session.user.email || 'Pengguna',
+            });
+          } else if (res.success && !res.session?.user) {
+            setUserSession(null);
+          }
+        } catch {
+          // offline / network error: pertahankan sesi lokal jika ada
         }
-      } catch {
-        setUserSession(null);
       }
     };
 
@@ -72,6 +110,7 @@ export default function PublicHeader() {
     try {
       await logoutAction();
       localStorage.removeItem('user_session');
+      sessionStorage.removeItem('user_profile_meta');
       setUserSession(null);
       setDropdownOpen(false);
       router.push('/');

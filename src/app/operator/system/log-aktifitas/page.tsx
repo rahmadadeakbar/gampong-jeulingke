@@ -108,7 +108,7 @@ export default function LogAktifitasPage() {
           {/* Controls */}
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 mb-6">
             <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-3.5 h-4 w-4 text-gray-400" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Cari log atau nama user..."
@@ -117,7 +117,7 @@ export default function LogAktifitasPage() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full pl-10 pr-4 py-3 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0f766e]"
+                className="w-full pl-10.5 pr-4 py-3 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0f766e]"
               />
             </div>
             

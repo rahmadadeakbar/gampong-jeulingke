@@ -6,26 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getSessionAction } from '@/actions/auth.action';
 import { getStatusDataAction } from '@/actions/surat.action';
-
-interface MenuItem {
-  label: string;
-  href: string | null;
-}
-
-interface MenuGroup {
-  title: string;
-  items: MenuItem[];
-}
-
-const activeMenus: MenuGroup[] = [
-  {
-    title: "Permohonan",
-    items: [
-      { label: "Ajukan Surat", href: "/layanan/surat" },
-      { label: "Status Permohonan", href: "/layanan/surat-keterangan/status" },
-    ],
-  },
-];
+import { db } from '@/lib/dexie';
 
 interface RequestItem {
   id: string;
@@ -49,17 +30,37 @@ export default function WargaPage() {
 
   useEffect(() => {
     const fetchRequests = async () => {
+      // 1. Muat dari IndexedDB local_data_surat (0ms)
       try {
-        const { session } = await getSessionAction();
-        const userId = session?.user?.id;
-        
-        if (userId) {
-          const res = await getStatusDataAction(userId);
-          if (res.success && res.data) {
-            // Map dari format supabase jlke_data_surat ke RequestItem
-            const mapped = res.data.slice(0, 5).map((row: any) => {
+        const localItems = await db.local_data_surat.where('id').above(0).reverse().limit(5).toArray();
+        if (localItems && localItems.length > 0) {
+          const statusMap = ['Masuk', 'Diterima', 'Approved', 'Ditolak', 'Approved', 'Selesai', 'Selesai'];
+          const mapped = localItems.map((row: any) => ({
+            id: row.id.toString(),
+            name: row.master?.title || row.field?.header || "Surat",
+            nik: row.nik,
+            kk: row.field?.kk || "-",
+            phone: row.field?.telepon || "-",
+            status: statusMap[row.level] || 'Masuk',
+            date: new Date(row.created_at || Date.now()).toLocaleDateString('id-ID')
+          }));
+          setRequests(mapped);
+        }
+      } catch (dexieErr) {
+        console.warn('Gagal membaca local_data_surat di dashboard warga:', dexieErr);
+      }
+
+      // 2. Jika online, perbarui dari server
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        try {
+          const { session } = await getSessionAction();
+          const userId = session?.user?.id;
+          
+          if (userId) {
+            const res = await getStatusDataAction(userId);
+            if (res.success && res.data) {
               const statusMap = ['Masuk', 'Diterima', 'Approved', 'Ditolak', 'Approved', 'Selesai', 'Selesai'];
-              return {
+              const mapped = res.data.slice(0, 5).map((row: any) => ({
                 id: row.id.toString(),
                 name: row.master?.title || row.field?.header || "Surat",
                 nik: row.nik,
@@ -67,13 +68,13 @@ export default function WargaPage() {
                 phone: row.field?.telepon || "-",
                 status: statusMap[row.level] || 'Masuk',
                 date: new Date(row.created_at).toLocaleDateString('id-ID')
-              };
-            });
-            setRequests(mapped);
+              }));
+              setRequests(mapped);
+            }
           }
+        } catch {
+          // offline / error server: data lokal sudah tampil
         }
-      } catch (error) {
-        console.error('Failed to fetch user requests:', error);
       }
     };
     fetchRequests();
@@ -111,47 +112,6 @@ export default function WargaPage() {
           <p className="text-white/90 mt-4 max-w-2xl">Akses layanan desa dan ajukan permintaan surat dengan mudah</p>
         </div>
       </header>
-
-      {/* Navigation */}
-      <nav className="sticky top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur-lg px-6 sm:px-8 lg:px-12">
-        <div className="mx-auto max-w-7xl">
-          <div className="flex flex-wrap items-center gap-1 py-4 -mx-2">
-            <button className="px-4 py-2 rounded-lg font-semibold text-[#0f766e] bg-[#0f766e]/10 text-sm">Dashboard</button>
-            {activeMenus.map((menu) => (
-              <div key={menu.title} className="group relative">
-                <button className="px-4 py-2 rounded-lg text-gray-700 hover:bg-gray-100 text-sm font-medium flex items-center gap-2 transition-colors">
-                  {menu.title}
-                  <svg className="w-4 h-4 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" /></svg>
-                </button>
-                <div className="invisible group-hover:visible absolute left-0 top-full mt-0 w-56 bg-white border border-gray-200 rounded-lg shadow-xl p-2 z-50">
-                  {menu.items.map((item) => {
-                    if (typeof item === 'object' && item.href) {
-                      return (
-                        <Link
-                          key={item.label}
-                          href={item.href}
-                          className="block w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-[#0f766e]/10 hover:text-[#0f766e] rounded-lg font-medium transition-colors"
-                        >
-                          {item.label}
-                        </Link>
-                      );
-                    }
-                    const itemLabel = typeof item === 'string' ? item : item.label;
-                    return (
-                      <button
-                        key={itemLabel}
-                        className="w-full text-left px-4 py-3 text-sm text-gray-500 rounded-lg transition-colors cursor-not-allowed"
-                      >
-                        {itemLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </nav>
 
       {/* Main Content */}
       <section className="px-6 py-12 sm:px-8 sm:py-16 lg:px-12">

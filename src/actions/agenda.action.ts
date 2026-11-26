@@ -34,6 +34,15 @@ export async function saveAgendaAction(payload: any, imageFormData?: FormData) {
   }
 }
 
+export async function togglePublishAgendaAction(uid: string, isPublished: boolean) {
+  try {
+    const data = await AgendaService.togglePublishAgenda(uid, isPublished);
+    return { success: true, data };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
 export async function deleteAgendaAction(uid: string) {
   try {
     const data = await AgendaService.deleteAgenda(uid);

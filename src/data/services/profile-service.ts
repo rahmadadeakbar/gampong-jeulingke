@@ -2,7 +2,6 @@ import { ProfileRepository } from '../repository/profile.repository';
 import { ProfileRepository as ProfileAdminRepository } from '../repository/profile-repository';
 import { AuthRepository } from '../repository/auth-repository';
 import { DusunRepository } from '../repository/dusun.repository';
-import sharp from 'sharp';
 
 export class ProfileService {
   /**
@@ -40,6 +39,37 @@ export class ProfileService {
 
   static async getProfileByUserId2(userId: string) {
     const profile = await ProfileAdminRepository.getProfileWithRelationsByUserId(userId);
+    if (!profile) return null;
+
+    let isKadus = false;
+    let kadusDusunIds: string[] = [];
+
+    if (profile.penduduk_id) {
+      try {
+        const dusunList = await DusunRepository.getAllDusun();
+        const matchingDusuns = dusunList.filter((d: any) => String(d.kadus) === String(profile.penduduk_id));
+        if (matchingDusuns.length > 0) {
+          isKadus = true;
+          kadusDusunIds = matchingDusuns.map((d: any) => d.id);
+        }
+      } catch (err) {
+        console.error("Failed to fetch dusun info:", err);
+      }
+    }
+
+    const { jlke_penduduk, jlke_staff, ...restProfile } = profile;
+
+    return {
+      ...restProfile,
+      penduduk: jlke_penduduk || null,
+      staff: jlke_staff || null,
+      isKadus,
+      kadusDusunIds,
+    };
+  }
+
+  static async getProfileByEmail2(email: string) {
+    const profile = await ProfileAdminRepository.getProfileWithRelationsByEmail(email);
     if (!profile) return null;
 
     let isKadus = false;
@@ -212,16 +242,25 @@ export class ProfileService {
     }
     const inputBuffer = Buffer.from(base64Data, 'base64');
 
-    // Kompresi server-side dengan Sharp (Double-Pass)
-    const compressedBuffer = await sharp(inputBuffer)
-      .resize({ width: 400, height: 400, fit: 'cover' })
-      .webp({ quality: 80 })
-      .toBuffer();
+    // Kompresi server-side dengan Sharp jika tersedia (graceful fallback)
+    let compressedBuffer: Buffer = inputBuffer;
+    let mimeType = 'image/jpeg';
+    try {
+      const sharp = (await import('sharp')).default;
+      compressedBuffer = await sharp(inputBuffer)
+        .resize({ width: 400, height: 400, fit: 'cover' })
+        .webp({ quality: 80 })
+        .toBuffer();
+      mimeType = 'image/webp';
+    } catch (sharpError) {
+      console.warn('[ProfileService.uploadProfilePhoto] Sharp library not available, using raw buffer fallback:', sharpError);
+    }
 
-    const fileName = `profile-${id}-${Date.now()}.webp`;
+    const fileExt = mimeType === 'image/webp' ? 'webp' : 'jpg';
+    const fileName = `profile-${id}-${Date.now()}.${fileExt}`;
 
     // Upload ke bucket
-    await ProfileRepository.uploadPhoto(fileName, compressedBuffer, 'image/webp');
+    await ProfileRepository.uploadPhoto(fileName, compressedBuffer, mimeType);
 
     // Ambil URL publik
     const publicUrl = ProfileRepository.getPublicUrl(fileName);

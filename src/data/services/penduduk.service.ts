@@ -5,8 +5,14 @@ export class PendudukService {
     return await PendudukRepository.getAllPenduduk();
   }
 
-  static async getPendudukPaginated(page: number, limit: number, searchQuery: string = '', dusunFilter: string = 'all') {
-    return await PendudukRepository.getPendudukPaginated(page, limit, searchQuery, dusunFilter);
+  static async getPendudukPaginated(
+    page: number,
+    limit: number,
+    searchQuery: string = '',
+    dusunFilter: string = 'all',
+    kategoriFilter: string = 'all'
+  ) {
+    return await PendudukRepository.getPendudukPaginated(page, limit, searchQuery, dusunFilter, kategoriFilter);
   }
 
   static async getPendudukByNik(nik: string) {
@@ -23,6 +29,15 @@ export class PendudukService {
     } catch (error: any) {
       console.error("[PendudukService.savePenduduk] Error:", error);
       throw new Error(error.message || "Gagal menyimpan data penduduk");
+    }
+  }
+
+  static async updatePendudukFlag(id: string, field: 'pnydng_cct' | 'is_miskin', value: number) {
+    try {
+      return await PendudukRepository.updatePendudukFlag(id, field, value);
+    } catch (error: any) {
+      console.error("[PendudukService.updatePendudukFlag] Error:", error);
+      throw new Error(error.message || "Gagal memperbarui status penduduk");
     }
   }
 

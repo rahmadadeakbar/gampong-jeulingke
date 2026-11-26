@@ -8,7 +8,8 @@ import { getPendudukProfileAction, setPendudukAuthAction, resetPendudukPasswordA
 import { ArrowLeft, User, MapPin, FileText, CheckCircle, Loader2, Activity, Edit2, Trash2, Save, X, KeyRound, ShieldAlert, Heart, Briefcase, FileBadge } from 'lucide-react';
 import { 
   GENDER_DICT, STATUS_KAWIN_DICT, AKTA_DICT, KLAIN_FSK_DICT, 
-  PNYDNG_CCT_DICT, AGAMA_DICT, PDDK_AKHIR_DICT, IS_WARGA_DICT, getDictLabel 
+  PNYDNG_CCT_DICT, AGAMA_DICT, PDDK_AKHIR_DICT, IS_WARGA_DICT, getDictLabel,
+  formatTanggalLahir, toInputDateValue, hitungUmur
 } from '@/libs/dictionary';
 
 export default function DetailPendudukPage() {
@@ -72,13 +73,14 @@ export default function DetailPendudukPage() {
         gender: data.gender?.toString() || '1',
         is_warga: data.is_warga?.toString() || '1',
         tmpt_lhr: data.tmpt_lhr || '',
-        tgl_lhr: data.tgl_lhr || '',
+        tgl_lhr: toInputDateValue(data.tgl_lhr),
         status: data.status?.toString() || '0',
         akta_kwn: data.akta_kwn?.toString() || '0',
         no_akta_kwn: data.no_akta_kwn || '',
         gdr: data.gdr || '',
         klain_fsk: data.klain_fsk?.toString() || '0',
         pnydng_cct: data.pnydng_cct?.toString() || '0',
+        is_miskin: data.is_miskin?.toString() || '0',
         shdk: data.shdk || '',
         akta_lhr: data.akta_lhr?.toString() || '0',
         agama: data.agama?.toString() || '1',
@@ -120,6 +122,7 @@ export default function DetailPendudukPage() {
         akta_kwn: parseInt(formData.akta_kwn),
         klain_fsk: parseInt(formData.klain_fsk),
         pnydng_cct: parseInt(formData.pnydng_cct),
+        is_miskin: parseInt(formData.is_miskin || '0'),
         akta_lhr: parseInt(formData.akta_lhr),
         agama: parseInt(formData.agama),
         pddk_akhir: parseInt(formData.pddk_akhir)
@@ -190,27 +193,29 @@ export default function DetailPendudukPage() {
     );
   }
 
+  const umur = hitungUmur(data.tgl_lhr);
+
   return (
     <main className="min-h-screen bg-gray-50 pb-12">
       {/* Header */}
       <header className="relative overflow-hidden bg-gradient-to-br from-[#0f766e] via-[#1a8e88] to-[#084d48] px-6 py-12 sm:px-8 sm:py-16 lg:px-12">
-        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, rgba(255,255,255,0.1), transparent), radial-gradient(circle at 80% 80%, rgba(255,255,255,0.05), transparent)' }} />
-        <div className="relative mx-auto max-w-5xl">
+        <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, rgba(255,255,255,0.1), transparent), radial-gradient(circle at 80% 80%, rgba(255,255,255,0.05), transparent)' }} />
+        <div className="relative z-10 mx-auto max-w-5xl">
           <div className="mb-8 flex justify-between items-center">
-            <button onClick={() => router.push('/operator/data-penduduk')} className="inline-flex items-center gap-2 text-white/80 hover:text-white transition-colors text-sm font-medium group">
+            <button onClick={() => router.push('/operator/data-penduduk')} className="inline-flex items-center gap-2 text-white/80 hover:text-white transition-colors text-sm font-medium group cursor-pointer">
               <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" /> 
               Kembali ke Database
             </button>
             <div className="flex flex-wrap gap-2 sm:gap-3">
               {!isEditing && (
                 <>
-                  <button onClick={() => setIsAuthModalOpen(true)} className="inline-flex items-center gap-2 bg-blue-500/20 hover:bg-blue-500/40 text-blue-100 px-4 py-2 rounded-lg text-sm font-bold border border-blue-500/30 transition-colors">
+                  <button onClick={() => setIsAuthModalOpen(true)} className="inline-flex items-center gap-2 bg-blue-500/20 hover:bg-blue-500/40 text-blue-100 px-4 py-2 rounded-lg text-sm font-bold border border-blue-500/30 transition-colors cursor-pointer">
                     <KeyRound size={16} /> {profileData ? 'Reset Password' : 'Buat Akun Login'}
                   </button>
-                  <button onClick={() => setIsEditing(true)} className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm font-bold border border-white/20 transition-colors">
+                  <button onClick={() => setIsEditing(true)} className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm font-bold border border-white/20 transition-colors cursor-pointer">
                     <Edit2 size={16} /> Edit
                   </button>
-                  <button onClick={handleDelete} className="inline-flex items-center gap-2 bg-red-500/20 hover:bg-red-500/40 text-red-100 px-4 py-2 rounded-lg text-sm font-bold border border-red-500/30 transition-colors">
+                  <button onClick={handleDelete} className="inline-flex items-center gap-2 bg-red-500/20 hover:bg-red-500/40 text-red-100 px-4 py-2 rounded-lg text-sm font-bold border border-red-500/30 transition-colors cursor-pointer">
                     <Trash2 size={16} /> Hapus
                   </button>
                 </>
@@ -233,6 +238,11 @@ export default function DetailPendudukPage() {
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-amber-500/20 text-amber-50 px-3 py-1 rounded-full border border-amber-400/30 backdrop-blur-md">
                     Titipan / Bukan Warga
+                  </span>
+                )}
+                {umur !== null && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-white/15 text-white px-3 py-1 rounded-full border border-white/25 backdrop-blur-md">
+                    Umur: {umur} Tahun
                   </span>
                 )}
                 {profileData && (
@@ -283,7 +293,14 @@ export default function DetailPendudukPage() {
                     <input type="text" value={formData.tmpt_lhr} onChange={(e) => setFormData({...formData, tmpt_lhr: e.target.value})} className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white" />
                   </div>
                   <div>
-                    <label className="text-sm font-bold text-gray-700 block mb-1">Tanggal Lahir</label>
+                    <label className="text-sm font-bold text-gray-700 block mb-1">
+                      Tanggal Lahir{' '}
+                      {hitungUmur(formData.tgl_lhr) !== null && (
+                        <span className="text-xs font-semibold text-[#0f766e]">
+                          (Umur: {hitungUmur(formData.tgl_lhr)} Tahun)
+                        </span>
+                      )}
+                    </label>
                     <input type="date" value={formData.tgl_lhr} onChange={(e) => setFormData({...formData, tgl_lhr: e.target.value})} className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white" />
                   </div>
                   <div>
@@ -381,12 +398,19 @@ export default function DetailPendudukPage() {
                       </select>
                     </div>
                     <div className="w-1/2">
-                      <label className="text-sm font-bold text-gray-700 block mb-1">Cacat Tubuh</label>
+                      <label className="text-sm font-bold text-gray-700 block mb-1">Disabilitas / Cacat Tubuh</label>
                       <select value={formData.pnydng_cct} onChange={(e) => setFormData({...formData, pnydng_cct: e.target.value})} className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white">
                         <option value="0">Tidak Ada</option>
                         <option value="1">Ada</option>
                       </select>
                     </div>
+                  </div>
+                  <div>
+                    <label className="text-sm font-bold text-gray-700 block mb-1">Status Ekonomi (Keluarga Miskin)</label>
+                    <select value={formData.is_miskin} onChange={(e) => setFormData({...formData, is_miskin: e.target.value})} className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white">
+                      <option value="0">Tidak</option>
+                      <option value="1">Ya (Keluarga Miskin)</option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -414,30 +438,44 @@ export default function DetailPendudukPage() {
                     </div>
                     <h2 className="text-lg font-bold text-gray-900">Data Administrasi Pribadi</h2>
                   </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                  <div className="space-y-3.5">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Nomor Induk Kependudukan</span>
-                      <span className="font-mono font-bold text-gray-900">{data.nik}</span>
+                      <span className="font-mono font-bold text-gray-900 text-right">{data.nik}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Nama Lengkap</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.nama || '-'}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Jenis Kelamin</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(GENDER_DICT, data.gender)}</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(GENDER_DICT, data.gender)}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Tempat, Tanggal Lahir</span>
-                      <span className="font-semibold text-gray-900">{data.tmpt_lhr || '-'}, {data.tgl_lhr || '-'}</span>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Tempat Lahir</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.tmpt_lhr || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Tanggal Lahir</span>
+                      <span className="font-semibold text-gray-900 text-right">{formatTanggalLahir(data.tgl_lhr)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Umur</span>
+                      <span className="font-bold text-[#0f766e] text-right">
+                        {umur !== null ? `${umur} Tahun` : '-'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Agama</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(AGAMA_DICT, data.agama)}</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(AGAMA_DICT, data.agama)}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Golongan Darah</span>
-                      <span className="font-semibold text-red-600 uppercase">{data.gdr || '-'}</span>
+                      <span className="font-semibold text-red-600 uppercase text-right">{data.gdr || '-'}</span>
                     </div>
-                    <div className="flex justify-between pb-2">
+                    <div className="flex justify-between gap-2 pb-1">
                       <span className="text-sm text-gray-500 font-medium">Akta Kelahiran</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(AKTA_DICT, data.akta_lhr)}</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(AKTA_DICT, data.akta_lhr)}</span>
                     </div>
                   </div>
                 </div>
@@ -450,66 +488,86 @@ export default function DetailPendudukPage() {
                     </div>
                     <h2 className="text-lg font-bold text-gray-900">Keluarga & Domisili</h2>
                   </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                  <div className="space-y-3.5">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Nomor KK</span>
-                      <span className="font-mono font-bold text-gray-900">{data.kk || '-'}</span>
+                      <span className="font-mono font-bold text-gray-900 text-right">{data.kk || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Kepala Keluarga</span>
-                      <span className="font-semibold text-gray-900">{data.nama_kep_kel || '-'}</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.nama_kep_kel || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Hubungan Dlm Keluarga</span>
-                      <span className="font-semibold text-gray-900">{data.shdk || '-'}</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.shdk || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Nama Ayah / Ibu</span>
-                      <span className="font-semibold text-gray-900">{data.nama_ayah || '-'} / {data.nama_ibu || '-'}</span>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Nama Ayah</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.nama_ayah || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Dusun</span>
-                      <span className="font-semibold text-gray-900">{data.dusun_rel?.nama || '-'}</span>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Nama Ibu</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.nama_ibu || '-'}</span>
                     </div>
-                    <div className="flex flex-col pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Dusun Wilayah</span>
+                      <span className="font-semibold text-gray-900 text-right">{data.dusun_rel?.nama || '-'}</span>
+                    </div>
+                    <div className="flex flex-col pb-1">
                       <span className="text-sm text-gray-500 font-medium mb-1">Alamat Lengkap</span>
                       <span className="text-sm text-gray-800 leading-relaxed">{data.alamat || '-'}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Kolom 3: Pekerjaan, Fisik, Perkawinan */}
+                {/* Kolom 3: Status & Lainnya */}
                 <div className="bg-gray-50/50 p-6 rounded-2xl border border-gray-100/60 shadow-sm hover:shadow-md transition-shadow">
                   <div className="flex items-center gap-3 mb-6">
                     <div className="p-2.5 bg-amber-100 rounded-xl text-amber-700 shadow-sm">
                       <FileBadge size={20} />
                     </div>
-                    <h2 className="text-lg font-bold text-gray-900">Status Lainnya</h2>
+                    <h2 className="text-lg font-bold text-gray-900">Status & Lainnya</h2>
                   </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Pendidikan</span>
+                  <div className="space-y-3.5">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Status Warga</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(IS_WARGA_DICT, data.is_warga)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Status Perkawinan</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(STATUS_KAWIN_DICT, data.status)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Akta Perkawinan</span>
+                      <span className="font-semibold text-gray-900 text-right">
+                        {data.akta_kwn === 1
+                          ? data.no_akta_kwn
+                            ? `Ada (No: ${data.no_akta_kwn})`
+                            : 'Ada (No tidak dicatat)'
+                          : 'Tidak Ada'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Pendidikan Terakhir</span>
                       <span className="font-semibold text-gray-900 text-right">{getDictLabel(PDDK_AKHIR_DICT, data.pddk_akhir)}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Pekerjaan</span>
                       <span className="font-semibold text-gray-900 text-right">{data.pekerjaan || '-'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Status Kawin</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(STATUS_KAWIN_DICT, data.status)}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Akta Perkawinan</span>
-                      <span className="font-semibold text-gray-900">{data.akta_kwn === 1 ? (data.no_akta_kwn || 'Ada (No tidak dicatat)') : 'Tidak Ada'}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
                       <span className="text-sm text-gray-500 font-medium">Kelainan Fisik</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(KLAIN_FSK_DICT, data.klain_fsk)}</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(KLAIN_FSK_DICT, data.klain_fsk)}</span>
                     </div>
-                    <div className="flex justify-between pb-2">
-                      <span className="text-sm text-gray-500 font-medium">Cacat Tubuh</span>
-                      <span className="font-semibold text-gray-900">{getDictLabel(PNYDNG_CCT_DICT, data.pnydng_cct)}</span>
+                    <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500 font-medium">Disabilitas / Cacat Tubuh</span>
+                      <span className="font-semibold text-gray-900 text-right">{getDictLabel(PNYDNG_CCT_DICT, data.pnydng_cct)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 pb-1">
+                      <span className="text-sm text-gray-500 font-medium">Status Keluarga Miskin</span>
+                      <span className={`font-semibold text-right ${data.is_miskin === 1 ? 'text-amber-600' : 'text-gray-900'}`}>
+                        {data.is_miskin === 1 ? 'Ya (Keluarga Miskin)' : 'Tidak'}
+                      </span>
                     </div>
                   </div>
                 </div>

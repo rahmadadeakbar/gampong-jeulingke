@@ -112,4 +112,93 @@ export const ROLE_DICT: Record<string, string> = {
   'operator': 'Operator',
   'administrator': 'Administrator / Admin',
   'kepala-desa': 'Kepala Desa',
+  'sekretaris-desa': 'Sekretaris Desa',
+  'kaur-keuangan': 'Kaur Keuangan',
+  'petugas-layanan': 'Petugas Layanan',
 };
+
+/**
+ * Parse berbagai format tanggal lahir (YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, atau Excel serial number seperti 33423)
+ */
+export function parseTanggalLahir(raw: string | number | null | undefined): Date | null {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+
+  // 1. Excel serial date number (e.g., 33423 -> 1991-07-04, 17715 -> 1948-07-01)
+  if (/^\d{4,6}$/.test(s)) {
+    const serial = parseInt(s, 10);
+    if (serial > 0 && serial < 100000) {
+      const excelEpoch = Date.UTC(1899, 11, 30);
+      const dt = new Date(excelEpoch + serial * 86400000);
+      const year = dt.getUTCFullYear();
+      if (year >= 1900 && year <= new Date().getFullYear() + 1) {
+        return dt;
+      }
+    }
+  }
+
+  // 2. YYYY-MM-DD (atau ISO string)
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    const d = parseInt(isoMatch[3], 10);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (!isNaN(dt.getTime())) return dt;
+  }
+
+  // 3. DD-MM-YYYY atau DD/MM/YYYY
+  const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    const d = parseInt(dmyMatch[1], 10);
+    const m = parseInt(dmyMatch[2], 10);
+    const y = parseInt(dmyMatch[3], 10);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (!isNaN(dt.getTime())) return dt;
+  }
+
+  const fallback = new Date(s);
+  return isNaN(fallback.getTime()) ? null : fallback;
+}
+
+/**
+ * Konversi tanggal lahir ke format YYYY-MM-DD untuk <input type="date">
+ */
+export function toInputDateValue(raw: string | number | null | undefined): string {
+  const dt = parseTanggalLahir(raw);
+  if (!dt) return '';
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Format tanggal lahir ke tampilan Indonesia (contoh: 04 Juli 1991)
+ */
+export function formatTanggalLahir(raw: string | number | null | undefined): string {
+  const dt = parseTanggalLahir(raw);
+  if (!dt) return raw ? String(raw) : '-';
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt);
+}
+
+/**
+ * Hitung umur (tahun) berdasarkan tanggal lahir
+ */
+export function hitungUmur(raw: string | number | null | undefined): number | null {
+  const dt = parseTanggalLahir(raw);
+  if (!dt) return null;
+  const now = new Date();
+  let age = now.getFullYear() - dt.getUTCFullYear();
+  const mDiff = now.getMonth() - dt.getUTCMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < dt.getUTCDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+}

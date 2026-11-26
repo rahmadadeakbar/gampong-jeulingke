@@ -7,7 +7,7 @@ export class AuthRepository {
    */
   static getSeedUsers() {
     return [
-      { email: 'admin@gampongdigital.id', name: 'Akhyar Azni', role: 'administrator', password: 'Admin123!', nip: '198505052015052001' },
+      { email: 'admin@jlke.com', name: 'Akhyar Azni', role: 'administrator', password: 'Admin123!' },
       { email: 'operator@jlke.com', name: 'Operator Desa', role: 'operator', password: 'password123', nip: '198505052015052003' },
       { email: 'operator@gampong.id', name: 'Operator Desa', role: 'operator', password: 'Operator123!', nip: '198505052015052002' },
       { email: 'kepala@gampong.id', name: 'Kepala Desa', role: 'kepala-desa', password: 'Kepala123!', nip: '198505052015052007' },

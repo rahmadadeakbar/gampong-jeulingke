@@ -2,12 +2,21 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Users, BarChart3, FileText, Zap, AlertCircle, Layers, TrendingUp, Loader2 } from "lucide-react";
+import { Users, BarChart3, FileText, Layers, TrendingUp } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
 import { getStatistikFrontpageAction } from "@/actions/statistik.action";
 
+interface FrontpageStats {
+  totalSuratDiproses?: number | string;
+  totalWarga?: number | string;
+  totalKK?: number | string;
+  totalLaki?: number;
+  totalPerempuan?: number;
+  byDusun?: Record<string, number>;
+}
+
 export default function OperatorPage() {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<FrontpageStats | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -32,8 +41,9 @@ export default function OperatorPage() {
     { label: "Kepala Keluarga", value: data?.totalKK || "0", icon: <Layers size={20} />, color: "from-purple-600 to-purple-700" },
   ];
 
-  const pendudukData = data?.byDusun 
-    ? Object.keys(data.byDusun).map(k => ({ name: k, total: data.byDusun[k] }))
+  const byDusun = data?.byDusun;
+  const pendudukData = byDusun 
+    ? Object.keys(byDusun).map(k => ({ name: k, total: byDusun[k] }))
     : [];
     
   const genderData = [
@@ -51,11 +61,28 @@ export default function OperatorPage() {
           <p className="text-white/80 mb-8">Pantau statistik desa dan tren pelayanan publik Gampong</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {statsCards.map((stat, idx) => (
-              <div key={idx} className="p-4 rounded-lg bg-white/10 backdrop-blur-lg border border-white/20">
-                <p className="text-white/80 text-xs font-semibold uppercase tracking-wide mb-2">{stat.label}</p>
-                <div className="flex items-center gap-2">
-                  <p className="text-2xl font-bold text-white">{stat.value}</p>
-                  <div className="text-white/60">{stat.icon}</div>
+              <div 
+                key={idx} 
+                className="p-5 rounded-2xl bg-white border border-gray-100 shadow-xl flex items-center justify-between transition-all hover:shadow-2xl"
+              >
+                <div>
+                  <p className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">{stat.label}</p>
+                  <div className="text-3xl font-black text-gray-900 tracking-tight">
+                    {loading ? (
+                      <div className="h-8 w-20 bg-gray-200 animate-pulse rounded-md" />
+                    ) : (
+                      Number(stat.value).toLocaleString('id-ID')
+                    )}
+                  </div>
+                </div>
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${
+                  idx === 0 
+                    ? 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200' 
+                    : idx === 1 
+                    ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-200' 
+                    : 'bg-purple-50 text-purple-600 ring-1 ring-purple-200'
+                }`}>
+                  {stat.icon}
                 </div>
               </div>
             ))}
@@ -99,7 +126,7 @@ export default function OperatorPage() {
                         cursor={{ fill: '#f3f4f6' }}
                       />
                       <Bar dataKey="total" name="Total Jiwa" fill="#0f766e" radius={[4, 4, 0, 0]}>
-                        {pendudukData.map((entry: any, index: number) => (
+                        {pendudukData.map((_, index: number) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Bar>
@@ -144,15 +171,37 @@ export default function OperatorPage() {
 
             {/* Sidebar - Right */}
             <div className="space-y-6">
-              {/* Info Box */}
-              <div className="rounded-2xl bg-gradient-to-br from-[#0f766e]/10 to-[#1a8e88]/5 border border-[#0f766e]/20 p-6 shadow-md">
-                <div className="flex gap-3 mb-3">
-                  <BarChart3 size={20} className="text-[#0f766e] flex-shrink-0" />
-                  <h3 className="font-bold text-[#0f766e] text-sm">Dashboard Monitoring</h3>
+              {/* Info Box: Dashboard Monitoring */}
+              <div className="rounded-2xl bg-white border border-teal-200/80 p-6 shadow-md relative overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-teal-500 to-emerald-500" />
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 ring-1 ring-teal-200/50">
+                    <BarChart3 size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-base leading-tight">Dashboard Monitoring</h3>
+                    <p className="text-xs text-teal-700 font-semibold leading-tight mt-0.5">Sistem Informasi Operator</p>
+                  </div>
                 </div>
-                <p className="text-xs text-[#0f766e]/80 leading-5">
-                  Tampilan ini dirancang khusus untuk operator agar memudahkan pemantauan statistik kependudukan dan aktivitas pengajuan layanan surat.
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Tampilan ini dirancang khusus untuk operator agar memudahkan pemantauan statistik kependudukan dan aktivitas pengajuan layanan surat secara terpadu.
                 </p>
+                <div className="mt-5 pt-4 border-t border-gray-100 flex flex-col gap-2">
+                  <Link 
+                    href="/operator/data-penduduk" 
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200/60 transition-colors"
+                  >
+                    <span>Kelola Data Penduduk</span>
+                    <span>→</span>
+                  </Link>
+                  <Link 
+                    href="/layanan/surat-keterangan/status" 
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200/60 transition-colors"
+                  >
+                    <span>Tracking Pengajuan Surat</span>
+                    <span>→</span>
+                  </Link>
+                </div>
               </div>
             </div>
           </div>

@@ -1,8 +1,7 @@
-import { createServerClient } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export class DusunRepository {
   static async getAllDusun() {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_dusun')
       .select(`
@@ -16,7 +15,6 @@ export class DusunRepository {
   }
 
   static async upsertDusun(payload: any) {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_dusun')
       .upsert(payload)
@@ -27,7 +25,6 @@ export class DusunRepository {
   }
 
   static async deleteDusun(id: string | number) {
-    const supabaseAdmin = await createServerClient();
     const { data, error } = await supabaseAdmin
       .from('jlke_dusun')
       .delete()

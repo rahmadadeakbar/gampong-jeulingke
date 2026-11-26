@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export async function POST(req: Request) {
   try {
-    const { templateUrl, data, previewId } = await req.json();
+    const { templateUrl, data, previewId, includeSignature } = await req.json();
 
     if (!templateUrl || !data) {
       return NextResponse.json(
@@ -14,7 +14,9 @@ export async function POST(req: Request) {
     }
 
     // Generate buffer replacing all placeholder text with data
-    const buf = await convert_surat_raw(templateUrl, data);
+    const buf = await convert_surat_raw(templateUrl, data, {
+      includeSignature: !!includeSignature || data?.includeSignature === true,
+    });
 
     // 6. Upload to Supabase Storage (Option 2)
     const bucketName = 'jlke_surat_previews';

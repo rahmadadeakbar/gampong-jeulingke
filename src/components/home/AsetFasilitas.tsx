@@ -3,20 +3,72 @@
 import { useState, useEffect } from 'react';
 import { Building2, CheckCircle2 } from 'lucide-react';
 import { getStatistikFrontpageAction } from '@/actions/statistik.action';
+import { fasilitasDb } from '@/lib/fasilitasDb';
 
 export default function AsetFasilitas() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+
+    // 1. Load data dari indexdb local_stat_fasilitas melalui dexie.js lalu setData() ke komponen
+    if (fasilitasDb) {
+      fasilitasDb.local_stat_fasilitas
+        .get('frontpage')
+        .then((cached) => {
+          if (isMounted && cached && cached.data) {
+            setData(cached.data);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('[AsetFasilitas] Gagal memuat cache fasilitas dari Dexie:', err);
+        });
+    }
+
+    // 2. Strategi Timeout Race: jika dalam 4 detik (4000ms) server belum merespon,
+    // perlakukan sebagai offline -> hentikan loading dan tampilkan data lokal
+    const timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('[AsetFasilitas] Timeout 4s terlampaui: server lambat, dialihkan ke perlakuan mode offline');
+        setLoading(false);
+      }
+    }, 4000);
+
+    // 3. Load data dari server (getStatistikFrontpageAction) secara async -> simpan ke indexdb local_stat_fasilitas melalui dexie.js -> setData() ke komponen
     getStatistikFrontpageAction()
-      .then(res => {
+      .then(async (res) => {
+        if (!isMounted) return;
         if (res.success && res.data) {
+          if (fasilitasDb) {
+            try {
+              await fasilitasDb.local_stat_fasilitas.put({
+                id: 'frontpage',
+                data: res.data,
+                updated_at: new Date().toISOString(),
+              });
+            } catch (err) {
+              console.warn('[AsetFasilitas] Gagal menyimpan cache fasilitas ke Dexie:', err);
+            }
+          }
           setData(res.data);
         }
       })
-      .catch(err => console.error("API Error:", err))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        console.error('API Error:', err);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        if (isMounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   if (loading) {
